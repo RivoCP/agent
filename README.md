@@ -20,8 +20,15 @@
 **`rivocpd`** is the next-generation, zero-dependency **Go** node agent for **[RivoCP](https://github.com/RivoCP/rivocp)**. It compiles to a single static Linux binary (`amd64` & `arm64`) with **zero PHP runtime or C extension dependencies** on managed slave nodes.
 
 ### Security & Architecture Highlights
+- **Control-Plane API Bridge (`internal/datalog`):** Polls `sys_datalog` jobs (`GET /api/v1/agent/jobs`), acknowledges execution (`POST /api/v1/agent/jobs/{id}/ack`), and pushes realtime telemetry (`POST /api/v1/agent/monitor`) over HTTPS with Sanctum Bearer tokens — no direct SQL credentials required on managed nodes.
+- **Modular Provisioning Handlers (`internal/handlers`):**
+  - **Web (`web.go`):** `web_domain` & `rivo_web_site_profiles` — atomic `.tmp` + rename NGINX HTTP/2+3 reverse-proxy vhosts formatted via `internal/formatter`.
+  - **DNS (`dns.go`):** `dns_soa` & `dns_rr` — BIND9 zone rendering, `named-checkzone` validation, and `rndc reload`.
+  - **Mail (`mail.go`):** `mail_domain`, `mail_user`, `mail_forwarding` — chroot-checked `Maildir/{cur,new,tmp}` provisioning + `postfix`/`dovecot` reload.
+  - **System (`system.go`):** `firewall` (UFW via `execsafe`), `cron`, `ftp_user`, `shell_user`, `web_database`, `web_database_user`.
+  - **Deduplicated Service Reloads (`registry.go`):** `ReloadQueue` validates configs (`nginx -t`, `apache2ctl configtest`) and reloads each service at most once per polling cycle.
 - **Allowlisted Command Execution (`internal/execsafe`):** Direct `exec.CommandContext` without `/bin/sh`, strict binary allowlist, NUL-byte rejection, and execution timeouts.
-- **Native Linux `/proc` Telemetry (`internal/monitor`):** Collects load average and memory metrics directly from `/proc` without spawning shell processes.
+- **Native Linux `/proc` & `systemd` Telemetry (`internal/monitor`):** Collects load average, uptime, memory, OS release, and live service states (`webserver`, `smtp_server`, `imap_server`, `pop3_server`, `bind_server`, `mysql_server`, `ftp_server`).
 - **Readable Config Pretty-Formatter (`internal/formatter`):** Native Go NGINX & Apache2 vhost formatter with consistent 4-space indentation and blank-line cleanup.
 - **Hardened systemd Unit:** `deploy/systemd/rivocpd.service` with `MemoryMax=128M`, `PrivateTmp=true`, `ProtectKernelTunables=true`, and graceful `SIGTERM` shutdown.
 
