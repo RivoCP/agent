@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/RivoCP/agent/internal/datalog"
@@ -12,19 +14,52 @@ import (
 	"github.com/RivoCP/agent/internal/formatter"
 )
 
+var (
+	safeDomainRe = regexp.MustCompile(`^[a-zA-Z0-9*.-]+$`)
+	safeIdentRe  = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,31}$`)
+	safePhpVerRe = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
+)
+
+func isSafeDomain(d string) bool {
+	return d != "" && len(d) <= 253 && safeDomainRe.MatchString(d) && !strings.Contains(d, "..")
+}
+
+// WebHandler provisions complete Linux web hosting environments:
+// system users/groups, chattr-protected directory trees, PHP-FPM pools, SSL/ACME certificates,
+// and pretty-formatted NGINX, Apache2, or Hybrid (NGINX QUIC -> Apache2) vhosts.
 type WebHandler struct {
-	runner         *execsafe.Runner
-	dryRun         bool
-	NginxSitesDir  string
-	ApacheSitesDir string
+	runner              *execsafe.Runner
+	dryRun              bool
+	WebRootPrefix       string
+	NginxSitesAvailable string
+	NginxSitesEnabled   string
+	ApacheSitesAvail    string
+	ApacheSitesEnabled  string
+	PhpFpmBaseDir       string // e.g. /etc/php -> <base>/<ver>/fpm/pool.d/<user>.conf
+	PhpSocketBaseDir    string // e.g. /var/lib
+	AcmeWebroot         string
+	AcmeClient          string // "acme.sh" or "certbot"
+	DefaultServerMode   string // "hybrid", "nginx", "apache2"
+	DefaultBackendHost  string
+	DefaultBackendPort  int
 }
 
 func NewWebHandler(runner *execsafe.Runner, dryRun bool) *WebHandler {
 	return &WebHandler{
-		runner:         runner,
-		dryRun:         dryRun,
-		NginxSitesDir:  "/etc/nginx/sites-enabled",
-		ApacheSitesDir: "/etc/apache2/sites-enabled",
+		runner:              runner,
+		dryRun:              dryRun,
+		WebRootPrefix:       "/var/www",
+		NginxSitesAvailable: "/etc/nginx/sites-available",
+		NginxSitesEnabled:   "/etc/nginx/sites-enabled",
+		ApacheSitesAvail:    "/etc/apache2/sites-available",
+		ApacheSitesEnabled:  "/etc/apache2/sites-enabled",
+		PhpFpmBaseDir:       "/etc/php",
+		PhpSocketBaseDir:    "/var/lib",
+		AcmeWebroot:         "/usr/local/ispconfig/interface/acme",
+		AcmeClient:          "acme.sh",
+		DefaultServerMode:   "hybrid",
+		DefaultBackendHost:  "127.0.0.1",
+		DefaultBackendPort:  8088,
 	}
 }
 
@@ -33,84 +68,335 @@ func (h *WebHandler) Tables() []string {
 }
 
 func (h *WebHandler) Handle(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
-	domain := strField(job.New, "domain", strField(job.Old, "domain", ""))
-	if domain == "" || strings.ContainsAny(domain, "/\\ \t\n\r") {
-		return "", fmt.Errorf("web handler: invalid domain %q", domain)
+	spec, err := h.parseSpec(job)
+	if err != nil {
+		return "", err
 	}
 
-	vhostFile := filepath.Join(h.NginxSitesDir, "100-"+domain+".vhost")
 	if job.Action == "d" {
-		if !h.dryRun {
-			_ = os.Remove(vhostFile)
+		return h.deleteSite(ctx, spec, reloads)
+	}
+
+	// 1. Provision Linux system user, group, directory tree & immutable root lock
+	if err := h.ensureSystemUserAndDirs(ctx, spec); err != nil {
+		return "", err
+	}
+
+	// 2. Provision SSL certificates (Let's Encrypt via ACME or custom uploaded PEMs)
+	if spec.SSL {
+		if err := h.provisionSSL(ctx, &spec); err != nil {
+			return "", err
+		}
+	}
+
+	// 3. Provision or remove PHP-FPM pool
+	if err := h.syncPhpFpmPool(spec, reloads); err != nil {
+		return "", err
+	}
+
+	// 4. Render & atomically write NGINX and/or Apache2 vhosts
+	if spec.ServerMode == "nginx" || spec.ServerMode == "hybrid" {
+		formatted := formatter.FormatNginx(RenderNginxVhost(spec))
+		if err := h.writeVhost(h.NginxSitesAvailable, h.NginxSitesEnabled, "100-"+spec.Domain+".vhost", formatted, spec.Active); err != nil {
+			return "", err
 		}
 		reloads.Schedule("nginx")
-		return fmt.Sprintf("removed vhost for %s", domain), nil
 	}
 
-	docRoot := strField(job.New, "document_root", "/var/www/"+domain) + "/web"
-	raw := RenderNginxProxyVhost(domain, docRoot, "127.0.0.1", 8088)
-	formatted := formatter.FormatNginx(raw)
+	if spec.ServerMode == "apache2" || spec.ServerMode == "hybrid" {
+		formatted := formatter.FormatApache(RenderApacheVhost(spec))
+		if err := h.writeVhost(h.ApacheSitesAvail, h.ApacheSitesEnabled, "100-"+spec.Domain+".vhost", formatted, spec.Active); err != nil {
+			return "", err
+		}
+		reloads.Schedule("apache2")
+	}
+
+	return fmt.Sprintf("provisioned %s site %s (php=%s/%s, ssl=%t, active=%t)",
+		spec.ServerMode, spec.Domain, spec.PHPMode, spec.PHPVersion, spec.SSL, spec.Active), nil
+}
+
+func (h *WebHandler) parseSpec(job datalog.Job) (WebSiteSpec, error) {
+	src := job.New
+	if job.Action == "d" && len(job.Old) > 0 {
+		src = job.Old
+	}
+
+	domain := strings.ToLower(strings.TrimSpace(strField(src, "domain", strField(job.Old, "domain", ""))))
+	if !isSafeDomain(domain) {
+		return WebSiteSpec{}, fmt.Errorf("web handler: invalid domain %q", domain)
+	}
+
+	domainID := intField(src, "domain_id", intField(job.Old, "domain_id", 1))
+	sysUser := strField(src, "system_user", fmt.Sprintf("web%d", domainID))
+	sysGroup := strField(src, "system_group", "client1")
+	if !safeIdentRe.MatchString(sysUser) || !safeIdentRe.MatchString(sysGroup) {
+		return WebSiteSpec{}, fmt.Errorf("web handler: invalid system user/group %q:%q", sysUser, sysGroup)
+	}
+
+	docRoot := strField(src, "document_root", filepath.Join(h.WebRootPrefix, "clients", sysGroup, sysUser))
+	cleanRoot := filepath.Clean(docRoot)
+	cleanPrefix := filepath.Clean(h.WebRootPrefix)
+	if !strings.HasPrefix(cleanRoot, cleanPrefix+string(filepath.Separator)) && cleanRoot != cleanPrefix {
+		return WebSiteSpec{}, fmt.Errorf("web handler: document_root %q escapes prefix %q", cleanRoot, cleanPrefix)
+	}
+
+	mode := strings.ToLower(strField(src, "web_server_mode", h.DefaultServerMode))
+	if mode != "nginx" && mode != "apache2" && mode != "hybrid" {
+		mode = h.DefaultServerMode
+	}
+
+	phpMode := strings.ToLower(strField(src, "php", "php-fpm"))
+	if phpMode != "no" && phpMode != "disabled" {
+		phpMode = "php-fpm"
+	} else {
+		phpMode = "no"
+	}
+
+	phpVer := strField(src, "php_version", "8.4")
+	if !safePhpVerRe.MatchString(phpVer) {
+		phpVer = "8.4"
+	}
+
+	pmMode := strings.ToLower(strField(src, "pm", "ondemand"))
+	if pmMode != "ondemand" && pmMode != "dynamic" && pmMode != "static" {
+		pmMode = "ondemand"
+	}
+
+	var aliases []string
+	if rawAliases := strField(src, "alias_domains", ""); rawAliases != "" {
+		for _, a := range strings.Split(rawAliases, ",") {
+			if trimmed := strings.TrimSpace(a); trimmed != "" {
+				aliases = append(aliases, trimmed)
+			}
+		}
+	}
+
+	sslDir := filepath.Join(cleanRoot, "ssl")
+	certFile := filepath.Join(sslDir, domain+".crt")
+	keyFile := filepath.Join(sslDir, domain+".key")
+	if boolField(src, "ssl_letsencrypt", false) {
+		certFile = filepath.Join(sslDir, domain+"-le.crt")
+		keyFile = filepath.Join(sslDir, domain+"-le.key")
+	}
+
+	return WebSiteSpec{
+		DomainID:         domainID,
+		Domain:           domain,
+		Subdomain:        strField(src, "subdomain", "www"),
+		AliasDomains:     aliases,
+		Active:           boolField(src, "active", true),
+		ServerMode:       mode,
+		DocumentRoot:     filepath.ToSlash(cleanRoot),
+		SystemUser:       sysUser,
+		SystemGroup:      sysGroup,
+		PHPMode:          phpMode,
+		PHPVersion:       phpVer,
+		PHPSocket:        filepath.ToSlash(filepath.Join(h.PhpSocketBaseDir, fmt.Sprintf("php%s-fpm", phpVer), sysUser+".sock")),
+		PMMode:           pmMode,
+		PMMaxChildren:    intField(src, "pm_max_children", 10),
+		PMIdleTimeout:    intField(src, "pm_process_idle_timeout", 10),
+		CustomPHPIni:     strField(src, "custom_php_ini", ""),
+		SSL:              boolField(src, "ssl", false),
+		SSLLetsEncrypt:   boolField(src, "ssl_letsencrypt", false),
+		SSLHSTS:          boolField(src, "ssl_hsts", true),
+		RewriteToHTTPS:   boolField(src, "rewrite_to_https", true),
+		SSLCertFile:      filepath.ToSlash(certFile),
+		SSLKeyFile:       filepath.ToSlash(keyFile),
+		SSLCertPEM:       strField(src, "ssl_cert", ""),
+		SSLKeyPEM:        strField(src, "ssl_key", ""),
+		SSLBundlePEM:     strField(src, "ssl_bundle", ""),
+		RedirectType:     strField(src, "redirect_type", ""),
+		RedirectPath:     strField(src, "redirect_path", ""),
+		NginxDirectives:  strField(src, "nginx_directives", ""),
+		ApacheDirectives: strField(src, "apache_directives", ""),
+		BackendHost:      h.DefaultBackendHost,
+		BackendPort:      h.DefaultBackendPort,
+		AcmeWebroot:      h.AcmeWebroot,
+	}, nil
+}
+
+func (h *WebHandler) ensureSystemUserAndDirs(ctx context.Context, s WebSiteSpec) error {
+	// Ensure Linux group & user via allowlisted commands (skipped cleanly in dryRun via runner)
+	_, _ = h.runner.Run(ctx, "groupadd", "-f", s.SystemGroup)
+	if _, err := h.runner.Run(ctx, "id", "-u", s.SystemUser); err != nil {
+		if _, err := h.runner.Run(ctx, "useradd", "-d", s.DocumentRoot, "-g", s.SystemGroup, "-s", "/bin/false", s.SystemUser); err != nil {
+			return fmt.Errorf("web handler: useradd %s failed: %w", s.SystemUser, err)
+		}
+	}
+
+	// Unlock immutable root before creating subdirectories
+	_, _ = h.runner.Run(ctx, "chattr", "-i", s.DocumentRoot)
+
+	subdirs := []struct {
+		rel  string
+		perm os.FileMode
+	}{
+		{"web", 0o755},
+		{"web/error", 0o755},
+		{"web/stats", 0o755},
+		{"private", 0o710},
+		{"ssl", 0o700},
+		{"tmp", 0o770},
+		{"log", 0o755},
+		{"cgi-bin", 0o755},
+		{"home/" + s.SystemUser, 0o750},
+	}
 
 	if !h.dryRun {
-		if err := os.MkdirAll(h.NginxSitesDir, 0o755); err != nil {
-			return "", err
+		if err := os.MkdirAll(s.DocumentRoot, 0o751); err != nil {
+			return err
 		}
-		tmp := vhostFile + ".tmp"
-		if err := os.WriteFile(tmp, []byte(formatted), 0o644); err != nil {
-			return "", err
-		}
-		if err := os.Rename(tmp, vhostFile); err != nil {
-			return "", err
+		for _, sd := range subdirs {
+			if err := os.MkdirAll(filepath.Join(s.DocumentRoot, sd.rel), sd.perm); err != nil {
+				return err
+			}
 		}
 	}
 
+	_, _ = h.runner.Run(ctx, "chown", "-R", s.SystemUser+":"+s.SystemGroup, filepath.Join(s.DocumentRoot, "web"), filepath.Join(s.DocumentRoot, "private"), filepath.Join(s.DocumentRoot, "tmp"))
+	_, _ = h.runner.Run(ctx, "chown", "root:root", s.DocumentRoot, filepath.Join(s.DocumentRoot, "ssl"), filepath.Join(s.DocumentRoot, "log"))
+	_, _ = h.runner.Run(ctx, "chattr", "+i", s.DocumentRoot)
+	return nil
+}
+
+func (h *WebHandler) provisionSSL(ctx context.Context, s *WebSiteSpec) error {
+	sslDir := filepath.Join(s.DocumentRoot, "ssl")
+	if !h.dryRun {
+		if err := os.MkdirAll(sslDir, 0o700); err != nil {
+			return err
+		}
+	}
+
+	if s.SSLLetsEncrypt {
+		args := []string{"--issue", "--keylength", "ec-256", "-w", s.AcmeWebroot}
+		for _, name := range s.ServerNames() {
+			if !strings.HasPrefix(name, "*.") {
+				args = append(args, "-d", name)
+			}
+		}
+		if h.AcmeClient == "certbot" {
+			cbArgs := []string{"certonly", "--non-interactive", "--agree-tos", "--webroot", "-w", s.AcmeWebroot}
+			for _, name := range s.ServerNames() {
+				if !strings.HasPrefix(name, "*.") {
+					cbArgs = append(cbArgs, "-d", name)
+				}
+			}
+			if _, err := h.runner.Run(ctx, "certbot", cbArgs...); err != nil {
+				return fmt.Errorf("web handler: certbot failed for %s: %w", s.Domain, err)
+			}
+		} else {
+			if _, err := h.runner.Run(ctx, "acme.sh", args...); err != nil {
+				return fmt.Errorf("web handler: acme.sh issue failed for %s: %w", s.Domain, err)
+			}
+			if _, err := h.runner.Run(ctx, "acme.sh", "--install-cert", "-d", s.Domain, "--ecc",
+				"--fullchain-file", s.SSLCertFile, "--key-file", s.SSLKeyFile); err != nil {
+				return fmt.Errorf("web handler: acme.sh install-cert failed for %s: %w", s.Domain, err)
+			}
+		}
+		return nil
+	}
+
+	// Custom uploaded SSL cert + key (+ optional CA bundle)
+	if s.SSLCertPEM != "" && s.SSLKeyPEM != "" && !h.dryRun {
+		fullchain := strings.TrimSpace(s.SSLCertPEM) + "\n"
+		if strings.TrimSpace(s.SSLBundlePEM) != "" {
+			fullchain += strings.TrimSpace(s.SSLBundlePEM) + "\n"
+		}
+		if err := atomicWriteFile(s.SSLCertFile, []byte(fullchain), 0o644); err != nil {
+			return err
+		}
+		if err := atomicWriteFile(s.SSLKeyFile, []byte(strings.TrimSpace(s.SSLKeyPEM)+"\n"), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *WebHandler) syncPhpFpmPool(s WebSiteSpec, reloads *ReloadQueue) error {
+	poolDir := filepath.Join(h.PhpFpmBaseDir, s.PHPVersion, "fpm", "pool.d")
+	poolFile := filepath.Join(poolDir, s.SystemUser+".conf")
+	svc := fmt.Sprintf("php%s-fpm", s.PHPVersion)
+
+	if s.PHPMode != "php-fpm" || !s.Active {
+		if !h.dryRun {
+			_ = os.Remove(poolFile)
+		}
+		reloads.Schedule(svc)
+		return nil
+	}
+
+	content := RenderPhpFpmPool(s)
+	if !h.dryRun {
+		if err := os.MkdirAll(poolDir, 0o755); err != nil {
+			return err
+		}
+		if err := atomicWriteFile(poolFile, []byte(content), 0o644); err != nil {
+			return err
+		}
+	}
+	reloads.Schedule(svc)
+	return nil
+}
+
+func (h *WebHandler) writeVhost(availDir, enabledDir, filename, content string, active bool) error {
+	if h.dryRun {
+		return nil
+	}
+	if err := os.MkdirAll(availDir, 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(enabledDir, 0o755); err != nil {
+		return err
+	}
+
+	availPath := filepath.Join(availDir, filename)
+	enabledPath := filepath.Join(enabledDir, filename)
+
+	if err := atomicWriteFile(availPath, []byte(content), 0o644); err != nil {
+		return err
+	}
+
+	if !active {
+		_ = os.Remove(enabledPath)
+		return nil
+	}
+
+	_ = os.Remove(enabledPath)
+	if runtime.GOOS == "windows" {
+		// Unprivileged Windows environments cannot create symlinks; mirror file for local unit tests.
+		return atomicWriteFile(enabledPath, []byte(content), 0o644)
+	}
+	return os.Symlink(availPath, enabledPath)
+}
+
+func (h *WebHandler) deleteSite(ctx context.Context, s WebSiteSpec, reloads *ReloadQueue) (string, error) {
+	vhostName := "100-" + s.Domain + ".vhost"
+	poolFile := filepath.Join(h.PhpFpmBaseDir, s.PHPVersion, "fpm", "pool.d", s.SystemUser+".conf")
+
+	if !h.dryRun {
+		_ = os.Remove(filepath.Join(h.NginxSitesEnabled, vhostName))
+		_ = os.Remove(filepath.Join(h.NginxSitesAvailable, vhostName))
+		_ = os.Remove(filepath.Join(h.ApacheSitesEnabled, vhostName))
+		_ = os.Remove(filepath.Join(h.ApacheSitesAvail, vhostName))
+		_ = os.Remove(poolFile)
+	}
+
+	_, _ = h.runner.Run(ctx, "chattr", "-i", s.DocumentRoot)
+	if !h.dryRun {
+		_ = os.RemoveAll(s.DocumentRoot)
+	}
+	_, _ = h.runner.Run(ctx, "userdel", s.SystemUser)
+
 	reloads.Schedule("nginx")
-	return fmt.Sprintf("provisioned pretty-formatted NGINX vhost for %s", domain), nil
+	reloads.Schedule("apache2")
+	reloads.Schedule(fmt.Sprintf("php%s-fpm", s.PHPVersion))
+	return fmt.Sprintf("deleted site %s, vhosts, php-fpm pool, and document root", s.Domain), nil
 }
 
-// RenderNginxProxyVhost generates a hardened HTTP/2 + HTTP/3 QUIC NGINX reverse proxy vhost.
-func RenderNginxProxyVhost(domain, webRoot, backendHost string, backendPort int) string {
-	return fmt.Sprintf(`# Managed by RivoCP Go Agent (rivocpd) — %s
-server {
-    listen 80;
-    listen [::]:80;
-    server_name %s www.%s;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-    listen 443 quic;
-    listen [::]:443 quic;
-    http2 on;
-    http3 on;
-    server_name %s www.%s;
-    root %s;
-
-    ssl_protocols TLSv1.2 TLSv1.3;
-    add_header Alt-Svc 'h3=":443"; ma=86400' always;
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "SAMEORIGIN" always;
-
-    location ~* \.(css|js|jpg|jpeg|png|gif|ico|svg|webp|woff2)$ {
-        expires 30d;
-        access_log off;
-        try_files $uri @apache_backend;
-    }
-
-    location / {
-        try_files $uri @apache_backend;
-    }
-
-    location @apache_backend {
-        proxy_pass http://%s:%d;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-`, domain, domain, domain, domain, domain, webRoot, backendHost, backendPort)
+func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

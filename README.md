@@ -22,7 +22,7 @@
 ### Security & Architecture Highlights
 - **Control-Plane API Bridge (`internal/datalog`):** Polls `sys_datalog` jobs (`GET /api/v1/agent/jobs`), acknowledges execution (`POST /api/v1/agent/jobs/{id}/ack`), and pushes realtime telemetry (`POST /api/v1/agent/monitor`) over HTTPS with Sanctum Bearer tokens — no direct SQL credentials required on managed nodes.
 - **Modular Provisioning Handlers (`internal/handlers`):**
-  - **Web (`web.go`):** `web_domain` & `rivo_web_site_profiles` — atomic `.tmp` + rename NGINX HTTP/2+3 reverse-proxy vhosts formatted via `internal/formatter`.
+  - **Web (`web.go`, `web_templates.go`):** Full production provisioning for `web_domain` & `rivo_web_site_profiles` — `nginx`, `apache2`, and `hybrid` (NGINX HTTP/2+3 QUIC → Apache2) modes, Linux `groupadd`/`useradd`/`chown`/`chattr ±i`, per-site PHP-FPM pools (`open_basedir`, `custom_php_ini`), SSL/ACME (`acme.sh` / `certbot` + custom PEMs), aliases, redirects, and custom directives formatted via `internal/formatter`.
   - **DNS (`dns.go`):** `dns_soa` & `dns_rr` — BIND9 zone rendering, `named-checkzone` validation, and `rndc reload`.
   - **Mail (`mail.go`):** `mail_domain`, `mail_user`, `mail_forwarding` — chroot-checked `Maildir/{cur,new,tmp}` provisioning + `postfix`/`dovecot` reload.
   - **System (`system.go`):** `firewall` (UFW via `execsafe`), `cron`, `ftp_user`, `shell_user`, `web_database`, `web_database_user`.

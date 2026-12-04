@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- **Full Production Web Provisioning Handler (`internal/handlers/web.go`, `web_templates.go`, `registry.go`, `execsafe.go`):**
+  - Supports all 3 webserver architectures (`nginx`, `apache2`, and `hybrid` NGINX HTTP/2+3 QUIC reverse proxy → Apache2 backend) with pretty-formatted atomic `sites-available` + `sites-enabled` vhost provisioning, subdomains (`www`, `*`, `none`), alias domains, redirects (`R`, `R=301`, `proxy`), HSTS, dotfile protection, `.well-known/acme-challenge`, and custom NGINX/Apache directives.
+  - Full Linux system user & group provisioning (`groupadd`, `useradd`, `userdel`), chroot-checked directory tree (`web`, `web/error`, `web/stats`, `private`, `ssl`, `tmp`, `log`, `cgi-bin`, `home/<user>`), `chown`, and immutable root locking (`chattr -i` / `chattr +i`).
+  - Per-site PHP-FPM pool generation (`RenderPhpFpmPool`) with `open_basedir` isolation, `disable_functions`, `pm = ondemand|dynamic|static`, `custom_php_ini` injection, and pre-reload `php-fpm<ver> -t` validation in `ReloadQueue`.
+  - Automated SSL/TLS provisioning via `acme.sh` (EC-256) or `certbot`, plus custom uploaded PEM cert/key/bundle atomic writes (`0600` key permissions).
+  - Expanded unit test suite (`handlers_test.go`) verifying hybrid provisioning, custom SSL, inactive site handling, path-traversal rejection, `ReloadQueue` config tests, and full site deletion.
 - **Full PHP-Daemon Parity (`internal/datalog`, `internal/handlers`, enhanced `internal/monitor` & `internal/worker`):**
   - `internal/datalog`: HTTPS + Sanctum Bearer token Control-Plane client (`FetchJobs`, `AckJob`, `PushMonitor`) against RivoCP Panel `/api/v1/agent/*` with unit tests (`client_test.go`).
   - `internal/handlers`: Modular provisioning registry (`registry.go`) with deduplicated `ReloadQueue` (`nginx -t` + `systemctl reload nginx`, `apache2ctl configtest` + `systemctl reload apache2`, `rndc reload`, `postfix`/`dovecot`) and handlers for Web (`web.go`: `web_domain`, `rivo_web_site_profiles` with atomic writes & `formatter.FormatNginx`), DNS (`dns.go`: `dns_soa`, `dns_rr` with `named-checkzone`), Mail (`mail.go`: `mail_domain`, `mail_user`, `mail_forwarding` with chroot path-traversal checks), and System (`system.go`: `firewall` UFW rules, `cron`, `ftp_user`, `shell_user`, `web_database`, `web_database_user`) plus unit tests (`handlers_test.go`).

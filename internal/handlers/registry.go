@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/RivoCP/agent/internal/datalog"
 	"github.com/RivoCP/agent/internal/execsafe"
@@ -60,6 +62,13 @@ func (q *ReloadQueue) Flush(ctx context.Context, runner *execsafe.Runner, logger
 				return err
 			}
 		default:
+			if strings.HasPrefix(svc, "php") && strings.HasSuffix(svc, "-fpm") {
+				ver := strings.TrimSuffix(strings.TrimPrefix(svc, "php"), "-fpm")
+				bin := "php-fpm" + ver
+				if _, err := runner.Run(ctx, bin, "-t"); err != nil {
+					return fmt.Errorf("%s config test failed: %w", bin, err)
+				}
+			}
 			if _, err := runner.Run(ctx, "systemctl", "reload", svc); err != nil {
 				return err
 			}
@@ -108,8 +117,66 @@ func strField(m map[string]any, key, fallback string) string {
 		return fallback
 	}
 	if v, ok := m[key]; ok && v != nil {
-		if s, ok := v.(string); ok && s != "" {
-			return s
+		switch tv := v.(type) {
+		case string:
+			if tv != "" {
+				return tv
+			}
+		case int:
+			return strconv.Itoa(tv)
+		case int64:
+			return strconv.FormatInt(tv, 10)
+		case float64:
+			return strconv.FormatInt(int64(tv), 10)
+		}
+	}
+	return fallback
+}
+
+func boolField(m map[string]any, key string, fallback bool) bool {
+	if m == nil {
+		return fallback
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return fallback
+	}
+	switch tv := v.(type) {
+	case bool:
+		return tv
+	case string:
+		switch strings.ToLower(strings.TrimSpace(tv)) {
+		case "y", "yes", "1", "true", "on":
+			return true
+		case "n", "no", "0", "false", "off":
+			return false
+		}
+	case int:
+		return tv != 0
+	case float64:
+		return tv != 0
+	}
+	return fallback
+}
+
+func intField(m map[string]any, key string, fallback int) int {
+	if m == nil {
+		return fallback
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return fallback
+	}
+	switch tv := v.(type) {
+	case int:
+		return tv
+	case int64:
+		return int(tv)
+	case float64:
+		return int(tv)
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(tv)); err == nil {
+			return n
 		}
 	}
 	return fallback

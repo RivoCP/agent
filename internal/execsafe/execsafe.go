@@ -14,30 +14,47 @@ import (
 // DefaultAllowlist defines the exact system binaries rivocpd is permitted to invoke.
 // Commands are NEVER executed through `/bin/sh -c`, eliminating shell-injection classes.
 var DefaultAllowlist = map[string]bool{
-	"systemctl":  true,
-	"nginx":      true,
-	"apache2ctl": true,
-	"httpd":      true,
-	"php-fpm":    true,
-	"php-fpm8.5": true,
-	"php-fpm8.4": true,
-	"php-fpm8.3": true,
-	"php-fpm8.2": true,
-	"rndc":       true,
+	"systemctl":       true,
+	"nginx":           true,
+	"apache2ctl":      true,
+	"httpd":           true,
+	"a2ensite":        true,
+	"a2dissite":       true,
+	"php-fpm":         true,
+	"php-fpm8.5":      true,
+	"php-fpm8.4":      true,
+	"php-fpm8.3":      true,
+	"php-fpm8.2":      true,
+	"php-fpm8.1":      true,
+	"rndc":            true,
 	"named-checkzone": true,
-	"postmap":    true,
-	"doveadm":    true,
-	"ufw":        true,
-	"nft":        true,
-	"cscli":      true,
-	"borg":       true,
-	"acme.sh":    true,
+	"postmap":         true,
+	"doveadm":         true,
+	"ufw":             true,
+	"nft":             true,
+	"cscli":           true,
+	"borg":            true,
+	"acme.sh":         true,
+	"certbot":         true,
+	"openssl":         true,
+	"useradd":         true,
+	"usermod":         true,
+	"userdel":         true,
+	"groupadd":        true,
+	"groupdel":        true,
+	"chown":           true,
+	"chmod":           true,
+	"chattr":          true,
+	"id":              true,
+	"getent":          true,
 }
 
 type Runner struct {
 	Allowlist map[string]bool
 	Timeout   time.Duration
 	DryRun    bool
+	// Recorded captures every allowlisted command invocation (useful for audit logs and unit tests).
+	Recorded []Result
 }
 
 type Result struct {
@@ -68,7 +85,8 @@ func (r *Runner) Run(ctx context.Context, binary string, args ...string) (Result
 		}
 	}
 
-	res := Result{Binary: base, Args: args}
+	res := Result{Binary: base, Args: append([]string(nil), args...)}
+	r.Recorded = append(r.Recorded, res)
 	if r.DryRun {
 		return res, nil
 	}
