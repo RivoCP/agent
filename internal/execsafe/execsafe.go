@@ -47,6 +47,11 @@ var DefaultAllowlist = map[string]bool{
 	"chattr":          true,
 	"id":              true,
 	"getent":          true,
+	"mariadb":         true,
+	"mysql":           true,
+	"jk_jailuser":     true,
+	"jk_init":         true,
+	"pure-pw":         true,
 }
 
 type Runner struct {

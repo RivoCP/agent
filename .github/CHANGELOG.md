@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- **Full System, Database, Cron, Shell/SSH & Firewall Provisioning (`internal/handlers/system.go`, `database.go`, `system_test.go`):**
+  - **Firewall (`firewall`):** Full UFW TCP & UDP port/range sync (`^[0-9]{1,5}(:[0-9]{1,5})?$`), enable/disable/reload, and strict injection rejection.
+  - **Cron (`cron`):** Atomic `/etc/cron.d/rivocp_<id>` writes (`0644`) with schedule expression validation, URL cron (`curl`) support, and clean removal on delete/deactivate.
+  - **Shell/SSH (`shell_user`) & FTP (`ftp_user`):** Linux user creation/locking/deletion, optional Jailkit (`jk_jailuser`), validated `~/.ssh/authorized_keys` (`0600`), path-traversal protection, and `pure-ftpd-mysql` reload.
+  - **MariaDB / MySQL (`web_database`, `web_database_user`):** Zero-dependency local `mariadb` CLI provisioning with strict SQL identifier validation (`^[a-zA-Z0-9_]{1,64}$`), `CREATE/DROP DATABASE`, `GRANT ALL`, remote IP allowlists, and native `*HEXHASH` password hash support.
 - **Full Production Web Provisioning Handler (`internal/handlers/web.go`, `web_templates.go`, `registry.go`, `execsafe.go`):**
   - Supports all 3 webserver architectures (`nginx`, `apache2`, and `hybrid` NGINX HTTP/2+3 QUIC reverse proxy → Apache2 backend) with pretty-formatted atomic `sites-available` + `sites-enabled` vhost provisioning, subdomains (`www`, `*`, `none`), alias domains, redirects (`R`, `R=301`, `proxy`), HSTS, dotfile protection, `.well-known/acme-challenge`, and custom NGINX/Apache directives.
   - Full Linux system user & group provisioning (`groupadd`, `useradd`, `userdel`), chroot-checked directory tree (`web`, `web/error`, `web/stats`, `private`, `ssl`, `tmp`, `log`, `cgi-bin`, `home/<user>`), `chown`, and immutable root locking (`chattr -i` / `chattr +i`).
