@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="RivoCP Logo">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1529"/>
+      <stop offset="100%" stop-color="#050a14"/>
+    </linearGradient>
+    <linearGradient id="rivoFlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <linearGradient id="rivoDepth" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <radialGradient id="nodeGlow" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#e0f2fe"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </radialGradient>
+    <radialGradient id="nodeMint" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#d1fae5"/>
+      <stop offset="55%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Rounded dark obsidian tile -->
+  <rect width="256" height="256" rx="52" fill="url(#bg)"/>
+  <rect x="6" y="6" width="244" height="244" rx="46" fill="none" stroke="#1e3a5f" stroke-width="3" opacity="0.7"/>
+
+  <!-- Indigo depth shadow layer of the geometric R -->
+  <path d="M74 66 H142 C170 66 188 82 188 108 C188 130 174 145 153 149 L190 198 H162 L129 152 H100 V198 H74 Z M100 90 V128 H138 C153 128 162 120 162 109 C162 98 153 90 138 90 Z"
+        fill="url(#rivoDepth)" opacity="0.45" transform="translate(5,5)"/>
+
+  <!-- Primary flowing cyan-to-emerald R ribbon -->
+  <path d="M70 62 H138 C168 62 186 79 186 105 C186 127 172 142 150 146 L188 196 H158 L124 149 H96 V196 H70 Z M96 86 V125 H135 C150 125 160 117 160 105 C160 94 150 86 135 86 Z"
+        fill="url(#rivoFlow)"/>
+
+  <!-- Cluster orchestration circuit path inside R -->
+  <path d="M84 128 V76 H128" fill="none" stroke="#060c1a" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M84 128 V76 H128" fill="none" stroke="#bae6fd" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M84 128 H132 L166 178" fill="none" stroke="#060c1a" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M84 128 H132 L166 178" fill="none" stroke="#6ee7b7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- 3 glowing multi-server cluster nodes -->
+  <circle cx="128" cy="76" r="15" fill="#060c1a"/>
+  <circle cx="128" cy="76" r="10.5" fill="url(#nodeGlow)"/>
+
+  <circle cx="84" cy="128" r="15" fill="#060c1a"/>
+  <circle cx="84" cy="128" r="10.5" fill="url(#nodeGlow)"/>
+
+  <circle cx="132" cy="128" r="15" fill="#060c1a"/>
+  <circle cx="132" cy="128" r="10.5" fill="url(#nodeMint)"/>
+</svg>

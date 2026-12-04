@@ -1,0 +1,21 @@
+[Unit]
+Description=RivoCP Agent (rivocpd) — Zero-Dependency Go Provisioning & Monitoring Daemon
+Documentation=https://github.com/RivoCP/agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/rivocpd --config /etc/rivocp/agent.json
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+KillSignal=SIGTERM
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictRealtime=true
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

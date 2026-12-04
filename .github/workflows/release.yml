@@ -1,0 +1,63 @@
+name: Release Static Binaries
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, Attest & Publish rivocpd (amd64 & arm64)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Cross-compile static Linux binaries & SHA-256 checksums
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          LDFLAGS="-s -w -X main.version=${VER} -X main.commit=${GITHUB_SHA::8}"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o "rivocpd-${VER}-linux-amd64" ./cmd/rivocpd
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o "rivocpd-${VER}-linux-arm64" ./cmd/rivocpd
+          sha256sum "rivocpd-${VER}-linux-amd64" "rivocpd-${VER}-linux-arm64" > "rivocpd-${VER}-checksums.txt"
+
+      - name: Generate SLSA Build Provenance Attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'rivocpd-*-linux-*'
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          gh release create "${GITHUB_REF_NAME}" \
+            "rivocpd-${VER}-linux-amd64" \
+            "rivocpd-${VER}-linux-arm64" \
+            "rivocpd-${VER}-checksums.txt" \
+            --title "rivocpd ${VER}" \
+            --generate-notes
