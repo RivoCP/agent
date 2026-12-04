@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- **Full DNS (All RR Types, `named.conf.local`, DNSSEC) & Mail (Maildir, Sieve, Rspamd/DKIM) Provisioning (`internal/handlers/dns.go`, `mail.go`, `dns_mail_test.go`):**
+  - **DNS (`dns_soa`, `dns_rr`):** Renders complete BIND9 zones with `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`, `SRV`, `CAA`, `PTR`, `TLSA`, `ALIAS`, manages `named.conf.local` zone blocks atomically, supports ECDSAP256SHA256 DNSSEC (`dnssec-keygen` + `dnssec-signzone`), and validates via `named-checkzone` & `named-checkconf` prior to `rndc reload`.
+  - **Mail (`mail_domain`, `mail_user`, `mail_forwarding`, `mail_user_filter`):** Provisions full `Maildir` + `.Sent`/`.Drafts`/`.Trash`/`.Junk` folders with `chown vmail:vmail` and chroot path-traversal checks, generates & compiles Dovecot Sieve filter/autoresponder scripts (`sievec`), and provisions Rspamd DKIM keys (uploaded PEM or `rspamadm dkim_keygen`) with `rspamd`/`postfix`/`dovecot` reloads.
 - **Full System, Database, Cron, Shell/SSH & Firewall Provisioning (`internal/handlers/system.go`, `database.go`, `system_test.go`):**
   - **Firewall (`firewall`):** Full UFW TCP & UDP port/range sync (`^[0-9]{1,5}(:[0-9]{1,5})?$`), enable/disable/reload, and strict injection rejection.
   - **Cron (`cron`):** Atomic `/etc/cron.d/rivocp_<id>` writes (`0644`) with schedule expression validation, URL cron (`curl`) support, and clean removal on delete/deactivate.
