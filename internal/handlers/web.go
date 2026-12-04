@@ -12,6 +12,7 @@ import (
 	"github.com/RivoCP/agent/internal/datalog"
 	"github.com/RivoCP/agent/internal/execsafe"
 	"github.com/RivoCP/agent/internal/formatter"
+	"github.com/RivoCP/agent/internal/templates"
 )
 
 var (
@@ -42,6 +43,7 @@ type WebHandler struct {
 	DefaultServerMode   string // "hybrid", "nginx", "apache2"
 	DefaultBackendHost  string
 	DefaultBackendPort  int
+	Templates           *templates.Engine
 }
 
 func NewWebHandler(runner *execsafe.Runner, dryRun bool) *WebHandler {
@@ -60,6 +62,7 @@ func NewWebHandler(runner *execsafe.Runner, dryRun bool) *WebHandler {
 		DefaultServerMode:   "hybrid",
 		DefaultBackendHost:  "127.0.0.1",
 		DefaultBackendPort:  8088,
+		Templates:           templates.NewEngine("/usr/local/ispconfig/server/conf", "/usr/local/ispconfig/server/conf-custom"),
 	}
 }
 
@@ -94,9 +97,27 @@ func (h *WebHandler) Handle(ctx context.Context, job datalog.Job, reloads *Reloa
 		return "", err
 	}
 
-	// 4. Render & atomically write NGINX and/or Apache2 vhosts
+	// 4. Render & atomically write NGINX and/or Apache2 vhosts (honoring conf-custom overrides)
+	tmplVars := map[string]any{
+		"domain":            spec.Domain,
+		"document_root":     spec.DocumentRoot,
+		"web_document_root": spec.DocumentRoot + "/web",
+		"ssl_enabled":       spec.SSL,
+		"ssl_cert":          spec.SSLCertFile,
+		"ssl_key":           spec.SSLKeyFile,
+		"php_socket":        spec.PHPSocket,
+		"nginx_directives":  spec.NginxDirectives,
+		"apache_directives": spec.ApacheDirectives,
+	}
+
 	if spec.ServerMode == "nginx" || spec.ServerMode == "hybrid" {
-		formatted := formatter.FormatNginx(RenderNginxVhost(spec))
+		raw := RenderNginxVhost(spec)
+		if h.Templates != nil {
+			if custom, ok, err := h.Templates.RenderFile("nginx_vhost.conf.master", tmplVars); err == nil && ok {
+				raw = custom
+			}
+		}
+		formatted := formatter.FormatNginx(raw)
 		if err := h.writeVhost(h.NginxSitesAvailable, h.NginxSitesEnabled, "100-"+spec.Domain+".vhost", formatted, spec.Active); err != nil {
 			return "", err
 		}
@@ -104,12 +125,20 @@ func (h *WebHandler) Handle(ctx context.Context, job datalog.Job, reloads *Reloa
 	}
 
 	if spec.ServerMode == "apache2" || spec.ServerMode == "hybrid" {
-		formatted := formatter.FormatApache(RenderApacheVhost(spec))
+		raw := RenderApacheVhost(spec)
+		if h.Templates != nil {
+			if custom, ok, err := h.Templates.RenderFile("vhost.conf.master", tmplVars); err == nil && ok {
+				raw = custom
+			}
+		}
+		formatted := formatter.FormatApache(raw)
 		if err := h.writeVhost(h.ApacheSitesAvail, h.ApacheSitesEnabled, "100-"+spec.Domain+".vhost", formatted, spec.Active); err != nil {
 			return "", err
 		}
 		reloads.Schedule("apache2")
 	}
+
+	_ = EnsureWebsiteSymlink(h.WebRootPrefix, spec.Domain, spec.DocumentRoot, h.dryRun)
 
 	return fmt.Sprintf("provisioned %s site %s (php=%s/%s, ssl=%t, active=%t)",
 		spec.ServerMode, spec.Domain, spec.PHPMode, spec.PHPVersion, spec.SSL, spec.Active), nil

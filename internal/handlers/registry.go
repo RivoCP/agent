@@ -92,9 +92,12 @@ func NewDefaultRegistry(runner *execsafe.Runner, logger *slog.Logger, dryRun boo
 		logger:  logger,
 	}
 	reg.Register(NewWebHandler(runner, dryRun))
+	reg.Register(NewWebFolderHandler(runner, dryRun))
+	reg.Register(NewBackupHandler(runner, dryRun))
 	reg.Register(NewDNSHandler(runner, dryRun))
 	reg.Register(NewMailHandler(runner, dryRun))
 	reg.Register(NewSystemHandler(runner, dryRun))
+	reg.Register(NewExtraHandler(runner, dryRun))
 	return reg
 }
 

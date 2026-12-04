@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/RivoCP/agent/internal/config"
+	"github.com/RivoCP/agent/internal/cron"
 	"github.com/RivoCP/agent/internal/datalog"
 	"github.com/RivoCP/agent/internal/execsafe"
 	"github.com/RivoCP/agent/internal/handlers"
@@ -17,6 +18,7 @@ type Worker struct {
 	runner        *execsafe.Runner
 	client        *datalog.Client
 	registry      *handlers.Registry
+	scheduler     *cron.Scheduler
 	logger        *slog.Logger
 	lastDatalogID int
 }
@@ -24,11 +26,12 @@ type Worker struct {
 func New(cfg config.Config, logger *slog.Logger) *Worker {
 	runner := execsafe.NewRunner(cfg.DryRun)
 	return &Worker{
-		cfg:      cfg,
-		runner:   runner,
-		client:   datalog.NewClient(cfg.PanelAPIURL, cfg.PanelAPIToken),
-		registry: handlers.NewDefaultRegistry(runner, logger, cfg.DryRun),
-		logger:   logger,
+		cfg:       cfg,
+		runner:    runner,
+		client:    datalog.NewClient(cfg.PanelAPIURL, cfg.PanelAPIToken),
+		registry:  handlers.NewDefaultRegistry(runner, logger, cfg.DryRun),
+		scheduler: cron.NewDefaultScheduler(runner, logger),
+		logger:    logger,
 	}
 }
 
@@ -43,6 +46,11 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 		"mem_total_kb", snap.MemTotalKB,
 		"dry_run", w.cfg.DryRun,
 	)
+
+	// 0. Run due native Go maintenance cron tasks (replaces PHP server/cron.php)
+	if w.scheduler != nil {
+		w.scheduler.Tick(ctx, time.Now())
+	}
 
 	// Skip remote Panel API calls if no token is configured (local standalone smoke mode)
 	if w.cfg.PanelAPIToken == "" {
