@@ -170,3 +170,55 @@ func TestMailHandlerMaildirSieveAndDKIM(t *testing.T) {
 		t.Fatalf("expected maildir traversal to be blocked")
 	}
 }
+
+func TestMailHandlerMtaStsZeroConfigProvisionAndDisable(t *testing.T) {
+	runner := execsafe.NewRunner(true)
+	root := t.TempDir()
+	h := NewMailHandler(runner, false)
+	h.MtaStsRoot = filepath.Join(root, "mta-sts")
+	h.NginxSitesAvailable = filepath.Join(root, "nginx", "sites-available")
+	h.NginxSitesEnabled = filepath.Join(root, "nginx", "sites-enabled")
+
+	reloads := NewReloadQueue()
+	msg, err := h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_mail_domain_security",
+		Action:  "i",
+		New: map[string]any{
+			"domain":          "drloki.fun",
+			"mta_sts_mode":    "enforce",
+			"mta_sts_max_age": 604800,
+			"mail_server_ptr": "mail.drloki.fun",
+		},
+	}, reloads)
+	if err != nil {
+		t.Fatalf("MTA-STS provision failed: %v", err)
+	}
+	if !strings.Contains(msg, "mta-sts.drloki.fun") {
+		t.Fatalf("unexpected message: %s", msg)
+	}
+
+	policy, err := os.ReadFile(filepath.Join(h.MtaStsRoot, "drloki.fun", ".well-known", "mta-sts.txt"))
+	if err != nil || !strings.Contains(string(policy), "mode: enforce") || !strings.Contains(string(policy), "mx: mail.drloki.fun") {
+		t.Fatalf("unexpected mta-sts.txt: err=%v content=%q", err, string(policy))
+	}
+
+	vhost, err := os.ReadFile(filepath.Join(h.NginxSitesEnabled, "100-mta-sts.drloki.fun.vhost"))
+	if err != nil || !strings.Contains(string(vhost), "server_name mta-sts.drloki.fun;") || !strings.Contains(string(vhost), "/.well-known/mta-sts.txt") {
+		t.Fatalf("unexpected MTA-STS vhost: err=%v content=%q", err, string(vhost))
+	}
+	if !hasRecordedCmd(runner.Recorded, "acme.sh", "mta-sts.drloki.fun") {
+		t.Fatalf("expected acme.sh recorded for mta-sts.drloki.fun")
+	}
+
+	// Disable with mode=none removes policy & vhost
+	if _, err := h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_mail_domain_security",
+		Action:  "u",
+		New:     map[string]any{"domain": "drloki.fun", "mta_sts_mode": "none"},
+	}, reloads); err != nil {
+		t.Fatalf("MTA-STS disable failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(h.NginxSitesEnabled, "100-mta-sts.drloki.fun.vhost")); !os.IsNotExist(err) {
+		t.Fatalf("expected MTA-STS vhost removed when mode=none")
+	}
+}

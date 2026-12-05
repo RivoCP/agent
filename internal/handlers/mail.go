@@ -5,38 +5,48 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/RivoCP/agent/internal/datalog"
 	"github.com/RivoCP/agent/internal/execsafe"
+	"github.com/RivoCP/agent/internal/formatter"
 )
 
 // MailHandler provisions Maildir structures, vmail ownership, Dovecot Sieve filter/autoresponder
-// scripts, and Rspamd DKIM keys for mail_domain, mail_user, and mail_forwarding tables.
+// scripts, Rspamd DKIM keys, and zero-config RFC 8461 MTA-STS policy endpoints.
 type MailHandler struct {
-	runner      *execsafe.Runner
-	dryRun      bool
-	VmailPrefix string
-	VmailUser   string
-	VmailGroup  string
-	DKIMDir     string
-	RspamdDir   string
+	runner              *execsafe.Runner
+	dryRun              bool
+	VmailPrefix         string
+	VmailUser           string
+	VmailGroup          string
+	DKIMDir             string
+	RspamdDir           string
+	MtaStsRoot          string
+	NginxSitesAvailable string
+	NginxSitesEnabled   string
+	AcmeWebroot         string
 }
 
 func NewMailHandler(runner *execsafe.Runner, dryRun bool) *MailHandler {
 	return &MailHandler{
-		runner:      runner,
-		dryRun:      dryRun,
-		VmailPrefix: "/var/vmail",
-		VmailUser:   "vmail",
-		VmailGroup:  "vmail",
-		DKIMDir:     "/var/lib/rspamd/dkim",
-		RspamdDir:   "/etc/rspamd/local.d",
+		runner:              runner,
+		dryRun:              dryRun,
+		VmailPrefix:         "/var/vmail",
+		VmailUser:           "vmail",
+		VmailGroup:          "vmail",
+		DKIMDir:             "/var/lib/rspamd/dkim",
+		RspamdDir:           "/etc/rspamd/local.d",
+		MtaStsRoot:          "/var/www/mta-sts",
+		NginxSitesAvailable: "/etc/nginx/sites-available",
+		NginxSitesEnabled:   "/etc/nginx/sites-enabled",
+		AcmeWebroot:         "/usr/local/ispconfig/interface/acme",
 	}
 }
 
 func (h *MailHandler) Tables() []string {
-	return []string{"mail_domain", "mail_user", "mail_forwarding", "mail_user_filter"}
+	return []string{"mail_domain", "mail_user", "mail_forwarding", "mail_user_filter", "rivo_mail_domain_security"}
 }
 
 func (h *MailHandler) Handle(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
@@ -45,6 +55,8 @@ func (h *MailHandler) Handle(ctx context.Context, job datalog.Job, reloads *Relo
 		return h.handleMailUser(ctx, job, reloads)
 	case "mail_domain":
 		return h.handleMailDomain(ctx, job, reloads)
+	case "rivo_mail_domain_security":
+		return h.handleMtaSts(ctx, job, reloads)
 	default:
 		reloads.Schedule("postfix")
 		reloads.Schedule("dovecot")
@@ -200,4 +212,131 @@ func RenderSieveScript(src map[string]any) string {
 	}
 
 	return b.String()
+}
+
+// handleMtaSts provisions RFC 8461 https://mta-sts.<domain>/.well-known/mta-sts.txt
+// along with an automatic ACME EC-256 certificate and hardened NGINX vhost.
+func (h *MailHandler) handleMtaSts(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
+	src := job.New
+	if job.Action == "d" && len(job.Old) > 0 {
+		src = job.Old
+	}
+
+	domain := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(strField(src, "domain", "")), "."))
+	if domain == "" || !isSafeDomain(domain) {
+		return "skipped mta-sts sync (missing domain)", nil
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(strField(src, "mta_sts_mode", "testing")))
+	if mode != "enforce" && mode != "testing" && mode != "none" {
+		mode = "testing"
+	}
+
+	stsHost := "mta-sts." + domain
+	vhostName := "100-" + stsHost + ".vhost"
+	siteDir := filepath.Join(h.MtaStsRoot, domain)
+	policyPath := filepath.Join(siteDir, ".well-known", "mta-sts.txt")
+
+	if job.Action == "d" || mode == "none" {
+		if !h.dryRun {
+			_ = os.Remove(policyPath)
+			_ = os.Remove(filepath.Join(h.NginxSitesEnabled, vhostName))
+			_ = os.Remove(filepath.Join(h.NginxSitesAvailable, vhostName))
+		}
+		reloads.Schedule("nginx")
+		return fmt.Sprintf("disabled MTA-STS policy & vhost for %s", domain), nil
+	}
+
+	mxHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(strField(src, "mail_server_ptr", "mail."+domain)), "."))
+	maxAge := intField(src, "mta_sts_max_age", 604800)
+	if maxAge < 86400 {
+		maxAge = 86400
+	}
+
+	policy := fmt.Sprintf("version: STSv1\nmode: %s\nmx: %s\nmax_age: %d\n", mode, mxHost, maxAge)
+	certFile := filepath.ToSlash(filepath.Join(siteDir, "ssl", stsHost+".crt"))
+	keyFile := filepath.ToSlash(filepath.Join(siteDir, "ssl", stsHost+".key"))
+
+	if !h.dryRun {
+		if err := os.MkdirAll(filepath.Join(siteDir, ".well-known"), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.MkdirAll(filepath.Join(siteDir, "ssl"), 0o700); err != nil {
+			return "", err
+		}
+		if err := atomicWriteFile(policyPath, []byte(policy), 0o644); err != nil {
+			return "", err
+		}
+	}
+
+	// Issue/install EC-256 certificate for mta-sts.<domain> via acme.sh
+	_, _ = h.runner.Run(ctx, "acme.sh", "--issue", "--keylength", "ec-256", "-w", h.AcmeWebroot, "-d", stsHost)
+	_, _ = h.runner.Run(ctx, "acme.sh", "--install-cert", "-d", stsHost, "--ecc", "--fullchain-file", certFile, "--key-file", keyFile)
+
+	rawVhost := fmt.Sprintf(`# Managed by RivoCP Go Agent (rivocpd) — MTA-STS for %s
+server {
+    listen 80;
+    listen [::]:80;
+    server_name %s;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root %s;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name %s;
+    root %s;
+
+    ssl_certificate %s;
+    ssl_certificate_key %s;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location = /.well-known/mta-sts.txt {
+        default_type "text/plain; charset=utf-8";
+        add_header Cache-Control "public, max-age=300";
+        try_files $uri =404;
+    }
+
+    location / {
+        return 404;
+    }
+}
+`, domain, stsHost, h.AcmeWebroot, stsHost, filepath.ToSlash(siteDir), certFile, keyFile)
+
+	formatted := formatter.FormatNginx(rawVhost)
+	if !h.dryRun {
+		if err := os.MkdirAll(h.NginxSitesAvailable, 0o755); err != nil {
+			return "", err
+		}
+		if err := os.MkdirAll(h.NginxSitesEnabled, 0o755); err != nil {
+			return "", err
+		}
+		availPath := filepath.Join(h.NginxSitesAvailable, vhostName)
+		enabledPath := filepath.Join(h.NginxSitesEnabled, vhostName)
+		if err := atomicWriteFile(availPath, []byte(formatted), 0o644); err != nil {
+			return "", err
+		}
+		_ = os.Remove(enabledPath)
+		if runtime.GOOS == "windows" {
+			if err := atomicWriteFile(enabledPath, []byte(formatted), 0o644); err != nil {
+				return "", err
+			}
+		} else if err := os.Symlink(availPath, enabledPath); err != nil {
+			return "", err
+		}
+	}
+
+	reloads.Schedule("nginx")
+	return fmt.Sprintf("provisioned MTA-STS (%s) policy & HTTPS vhost for %s", mode, stsHost), nil
 }

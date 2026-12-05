@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- **Zero-Config RFC 8461 MTA-STS Policy & HTTPS Vhost Provisioning (`internal/handlers/mail.go`, `dns_mail_test.go`):**
+  - Handles `rivo_mail_domain_security` datalog events: atomically writes `/var/www/mta-sts/<domain>/.well-known/mta-sts.txt`, requests an EC-256 certificate for `mta-sts.<domain>` via `acme.sh`, provisions a pretty-formatted HTTPS NGINX vhost (`100-mta-sts.<domain>.vhost`), and cleans up automatically when `mta_sts_mode=none` or deleted.
 - **Complete 1:1 PHP-Daemon Parity (`internal/templates`, `internal/cron`, `internal/monitor/extended.go`, `internal/handlers/{webfolder,backup,extra}.go`):**
   - **`conf-custom` Template Engine (`internal/templates/engine.go`):** Evaluates `.master` templates (`<tmpl_if>`, `<tmpl_else>`, `{tmpl_var}`) with full `conf-custom/` override precedence, integrated directly into `WebHandler`.
   - **Web Folder Protection & Symlinks (`internal/handlers/webfolder.go`):** `.htaccess` + `.htpasswd` (`web_folder`, `web_folder_user`) and `/var/www/<domain>` symlinks.
