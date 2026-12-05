@@ -99,6 +99,7 @@ func NewDefaultRegistry(runner *execsafe.Runner, logger *slog.Logger, dryRun boo
 	reg.Register(NewSystemHandler(runner, dryRun))
 	reg.Register(NewExtraHandler(runner, dryRun))
 	reg.Register(NewSecurityAuditHandler(runner, dryRun))
+	reg.Register(NewUpdaterHandler(runner, dryRun))
 	return reg
 }
 

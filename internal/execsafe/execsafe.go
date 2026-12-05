@@ -76,6 +76,8 @@ var DefaultAllowlist = map[string]bool{
 	"lynis":           true,
 	"trivy":           true,
 	"testssl.sh":      true,
+	"rivocp-update":   true,
+	"php":             true,
 }
 
 type Runner struct {
