@@ -28,3 +28,4 @@ func TestEnginePrefersConfCustomAndRendersDirectives(t *testing.T) {
 		t.Fatalf("unexpected rendered output:\n%s", out)
 	}
 }
+

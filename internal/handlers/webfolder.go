@@ -126,3 +126,4 @@ func EnsureWebsiteSymlink(webRootPrefix, domain, docRoot string, dryRun bool) er
 	}
 	return os.Symlink(docRoot, linkPath)
 }
+

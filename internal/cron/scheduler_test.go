@@ -31,3 +31,4 @@ func TestSchedulerTickAndPHPDiscovery(t *testing.T) {
 		t.Fatalf("expected 2 PHP versions discovered, got %v", vers)
 	}
 }
+

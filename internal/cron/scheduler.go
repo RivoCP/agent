@@ -102,3 +102,4 @@ func DiscoverPHPVersions(baseDir string) []string {
 	}
 	return out
 }
+

@@ -139,3 +139,4 @@ func (h *BackupHandler) pruneOldBackups(dir, prefix string, keep int) {
 		_ = os.Remove(filepath.Join(dir, old))
 	}
 }
+

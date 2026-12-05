@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Full Runtime Path Cutover (`/usr/local/rivocp`):** Updated all ACME webroot, Panel v2, and template paths in `internal/handlers/{docker,mail,nodeapp,updater,web}.go` from `/usr/local/ispconfig` to `/usr/local/rivocp`.
+
 ### Added
 - **Docker Compose, GitHub Sync & Traefik v3 / NGINX Routing Handler (`internal/handlers/docker.go`, `docker_test.go`):** Manages `rivo_docker_stacks` with optional `git clone`/`fetch` sync from GitHub, automatic Traefik v3 `compose.override.yaml` TLS/ACME router labels, or HTTP/2+3 NGINX WebSocket reverse proxy + ACME SSL.
 - **Native Node.js App Provisioning Handler (`internal/handlers/nodeapp.go`, `nodeapp_test.go`):** Provisions per-app hardened `systemd` units (`rivocp-node-<app>.service` with `fnm`, `MemoryMax=1G`, `EnvironmentFile`) and HTTP/2+3 NGINX WebSocket reverse-proxy vhosts with EC-256 ACME SSL for `rivo_node_apps`.

@@ -33,7 +33,7 @@ func NewNodeAppHandler(runner *execsafe.Runner, dryRun bool) *NodeAppHandler {
 		SystemdDir:          "/etc/systemd/system",
 		NginxSitesAvailable: "/etc/nginx/sites-available",
 		NginxSitesEnabled:   "/etc/nginx/sites-enabled",
-		AcmeWebroot:         "/usr/local/ispconfig/interface/acme",
+		AcmeWebroot:         "/usr/local/rivocp/interface/acme",
 	}
 }
 

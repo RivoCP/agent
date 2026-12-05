@@ -47,7 +47,7 @@ func NewUpdaterHandler(runner *execsafe.Runner, dryRun bool) *UpdaterHandler {
 	return &UpdaterHandler{
 		runner:           runner,
 		dryRun:           dryRun,
-		PanelDir:         "/usr/local/ispconfig/panel",
+		PanelDir:         "/usr/local/rivocp/panel",
 		BackupDir:        "/var/backup/rivocp-patches",
 		AllowedURLPrefix: "https://raw.githubusercontent.com/RivoCP/",
 		HTTPClient:       &http.Client{Timeout: 20 * time.Second},

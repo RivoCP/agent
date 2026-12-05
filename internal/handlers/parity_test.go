@@ -130,3 +130,4 @@ func TestExtraHandlerGetmailNetworkPostgresAndConfCustom(t *testing.T) {
 		t.Fatalf("expected conf-custom template used:\n%s", string(vhost))
 	}
 }
+

@@ -57,12 +57,12 @@ func NewWebHandler(runner *execsafe.Runner, dryRun bool) *WebHandler {
 		ApacheSitesEnabled:  "/etc/apache2/sites-enabled",
 		PhpFpmBaseDir:       "/etc/php",
 		PhpSocketBaseDir:    "/var/lib",
-		AcmeWebroot:         "/usr/local/ispconfig/interface/acme",
+		AcmeWebroot:         "/usr/local/rivocp/interface/acme",
 		AcmeClient:          "acme.sh",
 		DefaultServerMode:   "hybrid",
 		DefaultBackendHost:  "127.0.0.1",
 		DefaultBackendPort:  8088,
-		Templates:           templates.NewEngine("/usr/local/ispconfig/server/conf", "/usr/local/ispconfig/server/conf-custom"),
+		Templates:           templates.NewEngine("/usr/local/rivocp/server/conf", "/usr/local/rivocp/server/conf-custom"),
 	}
 }
 

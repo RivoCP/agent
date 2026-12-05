@@ -31,7 +31,7 @@ func NewDockerHandler(runner *execsafe.Runner, dryRun bool) *DockerHandler {
 		StacksBaseDir:       "/opt/rivocp-stacks",
 		NginxSitesAvailable: "/etc/nginx/sites-available",
 		NginxSitesEnabled:   "/etc/nginx/sites-enabled",
-		AcmeWebroot:         "/usr/local/ispconfig/interface/acme",
+		AcmeWebroot:         "/usr/local/rivocp/interface/acme",
 	}
 }
 
