@@ -78,6 +78,10 @@ var DefaultAllowlist = map[string]bool{
 	"testssl.sh":      true,
 	"rivocp-update":   true,
 	"php":             true,
+	"git":             true,
+	"fnm":             true,
+	"npm":             true,
+	"node":            true,
 }
 
 type Runner struct {

@@ -100,6 +100,7 @@ func NewDefaultRegistry(runner *execsafe.Runner, logger *slog.Logger, dryRun boo
 	reg.Register(NewExtraHandler(runner, dryRun))
 	reg.Register(NewSecurityAuditHandler(runner, dryRun))
 	reg.Register(NewUpdaterHandler(runner, dryRun))
+	reg.Register(NewNodeAppHandler(runner, dryRun))
 	return reg
 }
 
