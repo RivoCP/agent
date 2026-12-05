@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- **Docker Compose, GitHub Sync & Traefik v3 / NGINX Routing Handler (`internal/handlers/docker.go`, `docker_test.go`):** Manages `rivo_docker_stacks` with optional `git clone`/`fetch` sync from GitHub, automatic Traefik v3 `compose.override.yaml` TLS/ACME router labels, or HTTP/2+3 NGINX WebSocket reverse proxy + ACME SSL.
 - **Native Node.js App Provisioning Handler (`internal/handlers/nodeapp.go`, `nodeapp_test.go`):** Provisions per-app hardened `systemd` units (`rivocp-node-<app>.service` with `fnm`, `MemoryMax=1G`, `EnvironmentFile`) and HTTP/2+3 NGINX WebSocket reverse-proxy vhosts with EC-256 ACME SSL for `rivo_node_apps`.
 - **Self-Update, Signed Micro-Patch & 1-Click Rollback Handler (`internal/handlers/updater.go`, `updater_test.go`):** Handles `rivo_update_jobs` (`hotfix_apply`, `hotfix_rollback`, `full_update`) with strict `RivoCP/*` HTTPS allowlist, SHA-256 verification, path-traversal protection, automatic file backup to `/var/backup/rivocp-patches/<id>/`, and `php artisan filament:optimize`.
 - **Open-Source Security Audit Handler (`internal/handlers/security_audit.go`, `security_audit_test.go`, `execsafe.go`):** Executes allowlisted **Lynis**, **Trivy**, and **testssl.sh** scans (zero `/bin/sh`) triggered by `rivo_security_audits` datalog jobs, with native parsers for `lynis-report.dat`, Trivy JSON, and `testssl.sh` JSON.

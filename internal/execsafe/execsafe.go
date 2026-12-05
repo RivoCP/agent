@@ -82,6 +82,7 @@ var DefaultAllowlist = map[string]bool{
 	"fnm":             true,
 	"npm":             true,
 	"node":            true,
+	"docker":          true,
 }
 
 type Runner struct {
