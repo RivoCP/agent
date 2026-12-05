@@ -73,6 +73,9 @@ var DefaultAllowlist = map[string]bool{
 	"squid":           true,
 	"netplan":         true,
 	"htpasswd":        true,
+	"lynis":           true,
+	"trivy":           true,
+	"testssl.sh":      true,
 }
 
 type Runner struct {

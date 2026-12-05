@@ -98,6 +98,7 @@ func NewDefaultRegistry(runner *execsafe.Runner, logger *slog.Logger, dryRun boo
 	reg.Register(NewMailHandler(runner, dryRun))
 	reg.Register(NewSystemHandler(runner, dryRun))
 	reg.Register(NewExtraHandler(runner, dryRun))
+	reg.Register(NewSecurityAuditHandler(runner, dryRun))
 	return reg
 }
 
