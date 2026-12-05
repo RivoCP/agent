@@ -19,6 +19,7 @@ type Worker struct {
 	client        *datalog.Client
 	registry      *handlers.Registry
 	scheduler     *cron.Scheduler
+	healer        *monitor.AutoHealer
 	logger        *slog.Logger
 	lastDatalogID int
 }
@@ -31,6 +32,7 @@ func New(cfg config.Config, logger *slog.Logger) *Worker {
 		client:    datalog.NewClient(cfg.PanelAPIURL, cfg.PanelAPIToken),
 		registry:  handlers.NewDefaultRegistry(runner, logger, cfg.DryRun),
 		scheduler: cron.NewDefaultScheduler(runner, logger),
+		healer:    monitor.NewDefaultAutoHealer(runner, logger),
 		logger:    logger,
 	}
 }
@@ -47,9 +49,12 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 		"dry_run", w.cfg.DryRun,
 	)
 
-	// 0. Run due native Go maintenance cron tasks (replaces PHP server/cron.php)
+	// 0. Run due native Go maintenance cron tasks & service auto-heal (replaces PHP cron.php & Monit)
 	if w.scheduler != nil {
 		w.scheduler.Tick(ctx, time.Now())
+	}
+	if w.healer != nil && !w.cfg.DryRun {
+		w.healer.CheckAndHeal(ctx, time.Now())
 	}
 
 	// Skip remote Panel API calls if no token is configured (local standalone smoke mode)

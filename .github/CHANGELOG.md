@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- **Native Service Auto-Heal (`internal/monitor/autoheal.go`, `autoheal_test.go`, `worker.go`):** Replaces legacy Monit by automatically restarting crashed enabled systemd services (`nginx`, `apache2`, `mariadb`, `postfix`, `dovecot`, `rspamd`, `bind9`, `pure-ftpd-mysql`, `crowdsec`) with per-service 2-minute cooldown protection.
 - **Zero-Config RFC 8461 MTA-STS Policy & HTTPS Vhost Provisioning (`internal/handlers/mail.go`, `dns_mail_test.go`):**
   - Handles `rivo_mail_domain_security` datalog events: atomically writes `/var/www/mta-sts/<domain>/.well-known/mta-sts.txt`, requests an EC-256 certificate for `mta-sts.<domain>` via `acme.sh`, provisions a pretty-formatted HTTPS NGINX vhost (`100-mta-sts.<domain>.vhost`), and cleans up automatically when `mta_sts_mode=none` or deleted.
 - **Complete 1:1 PHP-Daemon Parity (`internal/templates`, `internal/cron`, `internal/monitor/extended.go`, `internal/handlers/{webfolder,backup,extra}.go`):**
