@@ -125,11 +125,23 @@ func (h *SecurityAuditHandler) Handle(ctx context.Context, job datalog.Job, _ *R
 				return "", fmt.Errorf("security audit: testssl.sh is not installed on this server (install with: apt install -y testssl.sh)")
 			}
 		}
-		out, err := h.runner.RunWithTimeout(ctx, 5*time.Minute, "testssl.sh", "--quiet", "--fast", "--connect-timeout", "5", "--openssl-timeout", "5", "-p", "-S", "-h", "--jsonfile", "-", target+":443")
+		tmpFile, err := os.CreateTemp("", "rivocp-testssl-*.json")
 		if err != nil {
+			return "", fmt.Errorf("security audit: create temp file for testssl.sh: %w", err)
+		}
+		tmpPath := tmpFile.Name()
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		defer os.Remove(tmpPath)
+
+		if _, err := h.runner.RunWithTimeout(ctx, 5*time.Minute, "testssl.sh", "--quiet", "--fast", "--connect-timeout", "5", "--openssl-timeout", "5", "-p", "-S", "-h", "--jsonfile", tmpPath, target+":443"); err != nil {
 			return "", fmt.Errorf("security audit: testssl.sh failed: %w", err)
 		}
-		grade, findings := ParseTestSSLJSON(out.Stdout)
+		rawJSON := ""
+		if b, err := os.ReadFile(tmpPath); err == nil {
+			rawJSON = string(b)
+		}
+		grade, findings := ParseTestSSLJSON(rawJSON)
 		res.Grade = grade
 		res.Findings = append(res.Findings, findings...)
 		parts = append(parts, "tls="+grade)

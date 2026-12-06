@@ -41,6 +41,32 @@ func TestSecurityAuditHandler_TrivySingleTargetPerInvocation(t *testing.T) {
 	}
 }
 
+func TestSecurityAuditHandler_TestSSLUsesUniqueJsonTempFile(t *testing.T) {
+	runner := execsafe.NewRunner(true)
+	h := NewSecurityAuditHandler(runner, true)
+
+	_, err := h.Handle(context.Background(), datalog.Job{
+		Action: "i",
+		New: map[string]any{
+			"scanner": "testssl",
+			"target":  "web.le-wi.xyz",
+		},
+	}, NewReloadQueue())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(runner.Recorded) != 1 || runner.Recorded[0].Binary != "testssl.sh" {
+		t.Fatalf("expected 1 testssl.sh invocation, got %v", runner.Recorded)
+	}
+	for i, arg := range runner.Recorded[0].Args {
+		if arg == "--jsonfile" && i+1 < len(runner.Recorded[0].Args) {
+			if runner.Recorded[0].Args[i+1] == "-" {
+				t.Fatal("testssl.sh must not pass literal '-' to --jsonfile")
+			}
+		}
+	}
+}
+
 func TestSecurityAuditHandler_RejectsUnsafeTestSSLTarget(t *testing.T) {
 	runner := execsafe.NewRunner(true)
 	h := NewSecurityAuditHandler(runner, true)
