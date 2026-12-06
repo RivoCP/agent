@@ -102,6 +102,7 @@ func NewDefaultRegistry(runner *execsafe.Runner, logger *slog.Logger, dryRun boo
 	reg.Register(NewUpdaterHandler(runner, dryRun))
 	reg.Register(NewNodeAppHandler(runner, dryRun))
 	reg.Register(NewDockerHandler(runner, dryRun))
+	reg.Register(NewDatabaseOpsHandler(runner, dryRun))
 	return reg
 }
 
