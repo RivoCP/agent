@@ -114,6 +114,11 @@ func NewRunner(dryRun bool) *Runner {
 
 // Run executes an allowlisted binary directly (never via a shell) with strict argument checks and context timeout.
 func (r *Runner) Run(ctx context.Context, binary string, args ...string) (Result, error) {
+	return r.RunWithTimeout(ctx, r.Timeout, binary, args...)
+}
+
+// RunWithTimeout executes an allowlisted binary with a custom timeout (e.g. 5m for security scanners).
+func (r *Runner) RunWithTimeout(ctx context.Context, timeout time.Duration, binary string, args ...string) (Result, error) {
 	base := filepath.Base(strings.TrimSpace(binary))
 	if base == "" || !r.Allowlist[base] {
 		return Result{}, fmt.Errorf("execsafe: binary %q is not in allowlist", binary)
@@ -131,7 +136,6 @@ func (r *Runner) Run(ctx context.Context, binary string, args ...string) (Result
 		return res, nil
 	}
 
-	timeout := r.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}

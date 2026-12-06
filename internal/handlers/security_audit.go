@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/RivoCP/agent/internal/datalog"
 	"github.com/RivoCP/agent/internal/execsafe"
@@ -63,7 +65,12 @@ func (h *SecurityAuditHandler) Handle(ctx context.Context, job datalog.Job, _ *R
 	var parts []string
 
 	if scanner == "lynis" || scanner == "all" {
-		if _, err := h.runner.Run(ctx, "lynis", "audit", "system", "--quick", "--quiet", "--no-colors"); err != nil {
+		if !h.dryRun {
+			if _, err := exec.LookPath("lynis"); err != nil {
+				return "", fmt.Errorf("security audit: lynis is not installed on this server (install with: apt install -y lynis)")
+			}
+		}
+		if _, err := h.runner.RunWithTimeout(ctx, 5*time.Minute, "lynis", "audit", "system", "--quick", "--quiet", "--no-colors"); err != nil {
 			return "", fmt.Errorf("security audit: lynis failed: %w", err)
 		}
 		if raw, err := os.ReadFile(h.LynisReportPath); err == nil {
@@ -84,23 +91,41 @@ func (h *SecurityAuditHandler) Handle(ctx context.Context, job datalog.Job, _ *R
 	}
 
 	if scanner == "trivy" || scanner == "all" {
-		out, err := h.runner.Run(ctx, "trivy", "rootfs", "--format", "json", "--severity", "CRITICAL,HIGH,MEDIUM", "--quiet", "/etc", "/var/www")
-		if err != nil {
-			return "", fmt.Errorf("security audit: trivy failed: %w", err)
+		if !h.dryRun {
+			if _, err := exec.LookPath("trivy"); err != nil {
+				return "", fmt.Errorf("security audit: trivy is not installed on this server")
+			}
 		}
-		c, hi, m, findings := ParseTrivyJSON(out.Stdout)
-		res.Critical += c
-		res.High += hi
-		res.Medium += m
-		res.Findings = append(res.Findings, findings...)
-		parts = append(parts, fmt.Sprintf("trivy=%dC/%dH/%dM", c, hi, m))
+		// Trivy `fs`/`rootfs` accepts strictly ONE target path per invocation.
+		trivyTargets := []string{"/etc", "/var/www"}
+		var tc, thi, tm int
+		for _, scanPath := range trivyTargets {
+			out, err := h.runner.RunWithTimeout(ctx, 5*time.Minute, "trivy", "fs", "--format", "json", "--severity", "CRITICAL,HIGH,MEDIUM", "--quiet", scanPath)
+			if err != nil {
+				return "", fmt.Errorf("security audit: trivy failed on %s: %w", scanPath, err)
+			}
+			c, hi, m, findings := ParseTrivyJSON(out.Stdout)
+			tc += c
+			thi += hi
+			tm += m
+			res.Findings = append(res.Findings, findings...)
+		}
+		res.Critical += tc
+		res.High += thi
+		res.Medium += tm
+		parts = append(parts, fmt.Sprintf("trivy=%dC/%dH/%dM", tc, thi, tm))
 	}
 
 	if scanner == "testssl" || (scanner == "all" && target != "") {
 		if !isSafeDomain(target) {
 			return "", fmt.Errorf("security audit: invalid testssl target domain %q", target)
 		}
-		out, err := h.runner.Run(ctx, "testssl.sh", "--quiet", "--fast", "--jsonfile", "-", target+":443")
+		if !h.dryRun {
+			if _, err := exec.LookPath("testssl.sh"); err != nil {
+				return "", fmt.Errorf("security audit: testssl.sh is not installed on this server (install with: apt install -y testssl.sh)")
+			}
+		}
+		out, err := h.runner.RunWithTimeout(ctx, 5*time.Minute, "testssl.sh", "--quiet", "--fast", "--connect-timeout", "5", "--openssl-timeout", "5", "-p", "-S", "-h", "--jsonfile", "-", target+":443")
 		if err != nil {
 			return "", fmt.Errorf("security audit: testssl.sh failed: %w", err)
 		}
