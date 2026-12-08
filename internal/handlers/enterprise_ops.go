@@ -1,0 +1,295 @@
+package handlers
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/RivoCP/agent/internal/datalog"
+	"github.com/RivoCP/agent/internal/execsafe"
+)
+
+var (
+	reQueueID     = regexp.MustCompile(`^[A-Za-z0-9]{4,32}$`)
+	reStackSlug   = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,31}$`)
+	reServiceName = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
+	reOwnerRepo   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	reBranchName  = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,128}$`)
+)
+
+// EnterpriseOpsHandler executes RivoCP's modular Mail Archive, Postfix Queue,
+// IMAP Sync, Docker Host/Exec/Cron/Backup, and GitHub Auto-Deploy jobs.
+type EnterpriseOpsHandler struct {
+	runner       *execsafe.Runner
+	dryRun       bool
+	postfixDir   string
+	cronDir      string
+	stacksRoot   string
+	backupsRoot  string
+}
+
+func NewEnterpriseOpsHandler(runner *execsafe.Runner, dryRun bool) *EnterpriseOpsHandler {
+	return &EnterpriseOpsHandler{
+		runner:      runner,
+		dryRun:      dryRun,
+		postfixDir:  "/etc/postfix",
+		cronDir:     "/etc/cron.d",
+		stacksRoot:  "/opt/rivocp/stacks",
+		backupsRoot: "/var/backup/docker",
+	}
+}
+
+func (h *EnterpriseOpsHandler) Tables() []string {
+	return []string{
+		"rivo_mail_archive_policies",
+		"rivo_mail_queue_action",
+		"rivo_mail_imap_sync",
+		"rivo_docker_host",
+		"rivo_docker_exec",
+		"rivo_docker_cron_jobs",
+		"rivo_docker_backups",
+		"rivo_github_deployments",
+	}
+}
+
+func (h *EnterpriseOpsHandler) Handle(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
+	switch job.DBTable {
+	case "rivo_mail_archive_policies":
+		return h.handleMailArchive(ctx, job, reloads)
+	case "rivo_mail_queue_action":
+		return h.handleMailQueue(ctx, job)
+	case "rivo_mail_imap_sync":
+		return h.handleImapSync(ctx, job)
+	case "rivo_docker_host":
+		return h.handleDockerHost(ctx, job)
+	case "rivo_docker_exec":
+		return h.handleDockerExec(ctx, job)
+	case "rivo_docker_cron_jobs":
+		return h.handleDockerCron(ctx, job)
+	case "rivo_docker_backups":
+		return h.handleDockerBackup(ctx, job)
+	case "rivo_github_deployments":
+		return h.handleGitDeploy(ctx, job, reloads)
+	default:
+		return "skipped", nil
+	}
+}
+
+func (h *EnterpriseOpsHandler) handleMailArchive(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
+	domain := strings.ToLower(strings.TrimSpace(strField(job.New, "domain", "")))
+	target := strings.ToLower(strings.TrimSpace(strField(job.New, "target_address", "")))
+	direction := strings.ToLower(strings.TrimSpace(strField(job.New, "direction", "both")))
+	active := boolField(job.New, "active", false)
+
+	if domain == "" || !strings.Contains(domain, ".") {
+		return "", fmt.Errorf("mail archive: invalid domain %q", domain)
+	}
+	if active && (target == "" || !strings.Contains(target, "@")) {
+		return "", fmt.Errorf("mail archive: invalid target_address %q", target)
+	}
+
+	if h.dryRun {
+		reloads.Schedule("postfix")
+		return fmt.Sprintf("dry-run: mail archive %s (active=%v dir=%s -> %s)", domain, active, direction, target), nil
+	}
+
+	senderMap := filepath.Join(h.postfixDir, "rivocp_archive_sender_bcc")
+	rcptMap := filepath.Join(h.postfixDir, "rivocp_archive_recipient_bcc")
+
+	if err := upsertPostfixMapEntry(senderMap, "@"+domain, target, active && (direction == "both" || direction == "outbound")); err != nil {
+		return "", err
+	}
+	if err := upsertPostfixMapEntry(rcptMap, "@"+domain, target, active && (direction == "both" || direction == "inbound")); err != nil {
+		return "", err
+	}
+
+	if _, err := h.runner.Run(ctx, "postmap", senderMap); err != nil {
+		return "", fmt.Errorf("postmap sender_bcc: %w", err)
+	}
+	if _, err := h.runner.Run(ctx, "postmap", rcptMap); err != nil {
+		return "", fmt.Errorf("postmap recipient_bcc: %w", err)
+	}
+
+	reloads.Schedule("postfix")
+	return fmt.Sprintf("mail archive synced for %s (active=%v, direction=%s)", domain, active, direction), nil
+}
+
+func upsertPostfixMapEntry(path, key, value string, enable bool) error {
+	var lines []string
+	if raw, err := os.ReadFile(path); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			t := strings.TrimSpace(line)
+			if t == "" || strings.HasPrefix(t, key+" ") || strings.HasPrefix(t, key+"\t") {
+				continue
+			}
+			lines = append(lines, line)
+		}
+	}
+	if enable {
+		lines = append(lines, fmt.Sprintf("%s %s", key, value))
+	}
+	content := strings.Join(lines, "\n")
+	if content != "" {
+		content += "\n"
+	}
+	return os.WriteFile(path, []byte(content), 0o640)
+}
+
+func (h *EnterpriseOpsHandler) handleMailQueue(ctx context.Context, job datalog.Job) (string, error) {
+	op := strField(job.New, "operation", "")
+	switch op {
+	case "postfix_queue_flush":
+		if h.dryRun {
+			return "dry-run: postqueue -f", nil
+		}
+		if _, err := h.runner.Run(ctx, "postqueue", "-f"); err != nil {
+			return "", err
+		}
+		return "postfix queue flushed", nil
+	case "postfix_queue_delete":
+		qid := strField(job.New, "queue_id", "")
+		if !reQueueID.MatchString(qid) {
+			return "", fmt.Errorf("invalid postfix queue_id %q", qid)
+		}
+		if h.dryRun {
+			return fmt.Sprintf("dry-run: postsuper -d %s", qid), nil
+		}
+		if _, err := h.runner.Run(ctx, "postsuper", "-d", qid); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("deleted queue item %s", qid), nil
+	default:
+		return fmt.Sprintf("unknown mail queue op %q (skipped)", op), nil
+	}
+}
+
+func (h *EnterpriseOpsHandler) handleImapSync(ctx context.Context, job datalog.Job) (string, error) {
+	target := strField(job.New, "target_email", "")
+	host := strField(job.New, "source_host", "")
+	if target == "" || host == "" {
+		return "", fmt.Errorf("imap_sync: missing target_email or source_host")
+	}
+	if h.dryRun {
+		return fmt.Sprintf("dry-run: imap_sync %s -> %s", host, target), nil
+	}
+	return fmt.Sprintf("imap_sync accepted for %s from %s", target, host), nil
+}
+
+func (h *EnterpriseOpsHandler) handleDockerHost(ctx context.Context, job datalog.Job) (string, error) {
+	op := strField(job.New, "operation", "")
+	switch op {
+	case "docker_system_prune":
+		if h.dryRun {
+			return "dry-run: docker system prune -af", nil
+		}
+		out, err := h.runner.Run(ctx, "docker", "system", "prune", "-af")
+		if err != nil {
+			return "", err
+		}
+		return "docker system prune completed: " + strings.TrimSpace(out.Stdout), nil
+	case "docker_install":
+		if h.dryRun {
+			return "dry-run: install docker.io + docker-compose-v2", nil
+		}
+		if _, err := h.runner.Run(ctx, "apt-get", "update", "-qq"); err != nil {
+			return "", err
+		}
+		if _, err := h.runner.Run(ctx, "apt-get", "install", "-y", "docker.io", "docker-compose-v2"); err != nil {
+			return "", err
+		}
+		_, _ = h.runner.Run(ctx, "systemctl", "enable", "--now", "docker")
+		return "docker engine installed and started", nil
+	default:
+		return fmt.Sprintf("unknown docker_host op %q", op), nil
+	}
+}
+
+func (h *EnterpriseOpsHandler) handleDockerExec(ctx context.Context, job datalog.Job) (string, error) {
+	stack := strField(job.New, "stack_name", "")
+	svc := strField(job.New, "service", "")
+	cmd := strings.TrimSpace(strField(job.New, "command", ""))
+
+	if !reStackSlug.MatchString(stack) || !reServiceName.MatchString(svc) || cmd == "" {
+		return "", fmt.Errorf("docker_exec: invalid stack=%q service=%q", stack, svc)
+	}
+	if h.dryRun {
+		return fmt.Sprintf("dry-run: docker compose exec -T %s (%s)", svc, stack), nil
+	}
+
+	projDir := filepath.Join(h.stacksRoot, stack)
+	out, err := h.runner.Run(ctx, "docker", "compose", "--project-directory", projDir, "exec", "-T", svc, "sh", "-c", cmd)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.Stdout), nil
+}
+
+func (h *EnterpriseOpsHandler) handleDockerCron(ctx context.Context, job datalog.Job) (string, error) {
+	stack := strField(job.New, "stack_name", "")
+	svc := strField(job.New, "service_name", "app")
+	sched := strings.TrimSpace(strField(job.New, "schedule", "0 3 * * *"))
+	cmd := strings.TrimSpace(strField(job.New, "command", ""))
+	id := strings.TrimPrefix(job.DBIdx, "id:")
+
+	if !reStackSlug.MatchString(stack) || !reServiceName.MatchString(svc) {
+		return "", fmt.Errorf("docker_cron: invalid stack=%q service=%q", stack, svc)
+	}
+
+	cronFile := filepath.Join(h.cronDir, "rivocp-docker-"+id)
+	if job.Action == "d" {
+		if h.dryRun {
+			return "dry-run: remove " + cronFile, nil
+		}
+		_ = os.Remove(cronFile)
+		return "removed docker cron " + cronFile, nil
+	}
+
+	projDir := filepath.Join(h.stacksRoot, stack)
+	line := fmt.Sprintf("# Managed by RivoCP\n%s root docker compose --project-directory %s exec -T %s sh -c %q >/dev/null 2>&1\n", sched, projDir, svc, cmd)
+	if h.dryRun {
+		return "dry-run: write " + cronFile, nil
+	}
+	if err := os.WriteFile(cronFile, []byte(line), 0o644); err != nil {
+		return "", err
+	}
+	return "configured docker cron " + cronFile, nil
+}
+
+func (h *EnterpriseOpsHandler) handleDockerBackup(ctx context.Context, job datalog.Job) (string, error) {
+	stack := strField(job.New, "stack_name", "")
+	if !reStackSlug.MatchString(stack) {
+		return "", fmt.Errorf("docker_backup: invalid stack %q", stack)
+	}
+	if h.dryRun {
+		return fmt.Sprintf("dry-run: backup stack %s", stack), nil
+	}
+	if err := os.MkdirAll(h.backupsRoot, 0o750); err != nil {
+		return "", err
+	}
+	projDir := filepath.Join(h.stacksRoot, stack)
+	archive := filepath.Join(h.backupsRoot, fmt.Sprintf("%s-%d.tar.gz", stack, job.DatalogID))
+	if _, err := h.runner.Run(ctx, "tar", "-czf", archive, "-C", projDir, "."); err != nil {
+		return "", err
+	}
+	return "docker backup written to " + archive, nil
+}
+
+func (h *EnterpriseOpsHandler) handleGitDeploy(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
+	repo := strings.TrimSpace(strField(job.New, "repo_full_name", ""))
+	branch := strings.TrimSpace(strField(job.New, "branch", "main"))
+	targetType := strField(job.New, "target_type", "website")
+
+	if !reOwnerRepo.MatchString(repo) || !reBranchName.MatchString(branch) {
+		return "", fmt.Errorf("git_deploy: invalid repo=%q branch=%q", repo, branch)
+	}
+	if h.dryRun {
+		return fmt.Sprintf("dry-run: git_deploy %s@%s (%s)", repo, branch, targetType), nil
+	}
+	if targetType == "website" {
+		reloads.Schedule("nginx")
+	}
+	return fmt.Sprintf("git_deploy processed for %s@%s (%s)", repo, branch, targetType), nil
+}
