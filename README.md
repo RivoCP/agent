@@ -3,7 +3,7 @@
 
   # RivoCP Agent (`rivocpd`)
 
-  **Zero-Dependency, Memory-Safe Go Provisioning & Realtime Monitoring Daemon for [RivoCP](https://github.com/RivoCP/rivocp)**
+  **Zero-Dependency, Memory-Safe Go Provisioning & Realtime Monitoring Daemon for [RivoCP](https://github.com/RivoCP/rivocp) — `v0.0.1` Beta**
 
   [![Code Quality](https://github.com/RivoCP/agent/actions/workflows/quality.yml/badge.svg)](https://github.com/RivoCP/agent/actions/workflows/quality.yml)
   [![Security Scanning](https://github.com/RivoCP/agent/actions/workflows/security.yml/badge.svg)](https://github.com/RivoCP/agent/actions/workflows/security.yml)
@@ -33,7 +33,9 @@
 - **Allowlisted Command Execution (`internal/execsafe`):** Direct `exec.CommandContext` without `/bin/sh`, strict binary allowlist, NUL-byte rejection, and execution timeouts.
 - **Native Linux `/proc` & `systemd` Telemetry (`internal/monitor`):** Collects load average, uptime, memory, OS release, and live service states (`webserver`, `smtp_server`, `imap_server`, `pop3_server`, `bind_server`, `mysql_server`, `ftp_server`).
 - **Readable Config Pretty-Formatter (`internal/formatter`):** Native Go NGINX & Apache2 vhost formatter with consistent 4-space indentation and blank-line cleanup.
-- **Hardened systemd Unit:** `deploy/systemd/rivocpd.service` with `MemoryMax=128M`, `PrivateTmp=true`, `ProtectKernelTunables=true`, and graceful `SIGTERM` shutdown.
+  - **Enterprise Ops (`enterprise_ops.go`, `docker.go`, `nodeapp.go`, `database_ops.go`):** Native handlers for GoBD mail archiving (`sender_bcc_maps`/`recipient_bcc_maps`), Postfix queue flush/delete, IMAP sync, Docker Compose stacks, `docker system prune`, container `exec`/crons/backups, GitHub auto-deploys, Node.js (`fnm` + systemd), and multi-engine database operations.
+  - **2-Lane Parallel Worker Pool (`internal/worker`):** Sequential Fast Lane (Web/Mail/DNS/Firewall/Cron) + bounded 3-goroutine Async Background Pool (Security Audits, Updates, Backups, Docker Stacks) with deduplicated `ReloadQueue`.
+- **Hardened systemd Unit:** `deploy/systemd/rivocpd.service` with `TRIVY_CACHE_DIR=/var/cache/trivy`, `PrivateTmp=true`, `ProtectKernelTunables=true`, and graceful `SIGTERM` shutdown.
 
 ## 🚀 Quick Start
 ```bash

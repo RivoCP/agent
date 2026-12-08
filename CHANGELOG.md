@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.0.1] - 2026-12-08
+
+> **First Public Beta (`0.x.x` development series)** — Zero-dependency Go provisioning & realtime monitoring daemon (`rivocpd`).
+
 ### Changed
 - **Full Runtime Path Cutover (`/usr/local/rivocp`):** Updated all ACME webroot, Panel v2, and template paths in `internal/handlers/{docker,mail,nodeapp,updater,web}.go` from `/usr/local/ispconfig` to `/usr/local/rivocp`.
 
