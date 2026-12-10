@@ -110,6 +110,30 @@ func TestEnterpriseOpsHandlerDryRunAndValidation(t *testing.T) {
 	}, reloads); err == nil {
 		t.Fatalf("expected invalid caddy acme_email to be rejected")
 	}
+
+	// 7. Service template override validates filename against path traversal
+	out, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_service_templates",
+		Action:  "u",
+		New: map[string]any{
+			"template_name": "caddy_vhost.conf.master",
+			"service":       "caddy",
+			"content":       "<tmpl_var name='server_names'> {\n\tfile_server\n}\n",
+		},
+	}, reloads)
+	if err != nil {
+		t.Fatalf("service template dry-run failed: %v", err)
+	}
+	if !strings.Contains(out, "caddy_vhost.conf.master") {
+		t.Fatalf("unexpected service template output: %s", out)
+	}
+	if _, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_service_templates",
+		Action:  "u",
+		New:     map[string]any{"template_name": "../../etc/passwd", "content": "x"},
+	}, reloads); err == nil {
+		t.Fatalf("expected path traversal template_name to be rejected")
+	}
 }
 
 func TestRenderCaddyVhostAndWebHandler(t *testing.T) {

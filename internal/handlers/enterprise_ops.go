@@ -16,8 +16,9 @@ var (
 	reQueueID     = regexp.MustCompile(`^[A-Za-z0-9]{4,32}$`)
 	reStackSlug   = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,31}$`)
 	reServiceName = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
-	reOwnerRepo   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	reBranchName  = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,128}$`)
+	reOwnerRepo    = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	reBranchName   = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,128}$`)
+	reTemplateName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{1,120}\.master$`)
 )
 
 // EnterpriseOpsHandler executes RivoCP's modular Mail Archive, Postfix Queue,
@@ -54,6 +55,7 @@ func (h *EnterpriseOpsHandler) Tables() []string {
 		"rivo_github_deployments",
 		"rivo_nginx_repo",
 		"rivo_caddy_setup",
+		"rivo_service_templates",
 	}
 }
 
@@ -79,6 +81,8 @@ func (h *EnterpriseOpsHandler) Handle(ctx context.Context, job datalog.Job, relo
 		return h.handleNginxRepo(ctx, job, reloads)
 	case "rivo_caddy_setup":
 		return h.handleCaddySetup(ctx, job, reloads)
+	case "rivo_service_templates":
+		return h.handleServiceTemplate(ctx, job)
 	default:
 		return "skipped", nil
 	}
@@ -450,4 +454,71 @@ func (h *EnterpriseOpsHandler) handleCaddySetup(ctx context.Context, job datalog
 	_, _ = h.runner.Run(ctx, "systemctl", "enable", "--now", "caddy")
 	reloads.Schedule("caddy")
 	return fmt.Sprintf("caddy %s completed and /etc/caddy/Caddyfile synchronized", action), nil
+}
+
+// handleServiceTemplate writes or removes update-safe conf-custom template overrides under
+// /usr/local/rivocp/server/conf-custom/ with automatic backup & rollback if config validation fails.
+func (h *EnterpriseOpsHandler) handleServiceTemplate(ctx context.Context, job datalog.Job) (string, error) {
+	src := job.New
+	if job.Action == "d" && len(job.Old) > 0 {
+		src = job.Old
+	}
+	name := strings.TrimSpace(strField(src, "template_name", ""))
+	if !reTemplateName.MatchString(name) || strings.Contains(name, "..") {
+		return "", fmt.Errorf("service_templates: invalid template_name %q", name)
+	}
+	svc := strings.ToLower(strings.TrimSpace(strField(src, "service", "")))
+	customDir := "/usr/local/rivocp/server/conf-custom"
+	target := filepath.Join(customDir, name)
+
+	if job.Action == "d" {
+		if h.dryRun {
+			return fmt.Sprintf("dry-run: remove conf-custom override %s", name), nil
+		}
+		_ = os.Remove(target)
+		return fmt.Sprintf("removed conf-custom override %s", name), nil
+	}
+
+	content := strField(src, "content", "")
+	if strings.TrimSpace(content) == "" {
+		return "", fmt.Errorf("service_templates: empty content for %s", name)
+	}
+	if h.dryRun {
+		return fmt.Sprintf("dry-run: write conf-custom/%s (service=%s, bytes=%d)", name, svc, len(content)), nil
+	}
+
+	if err := os.MkdirAll(customDir, 0o755); err != nil {
+		return "", err
+	}
+	var prev []byte
+	hadPrev := false
+	if existing, err := os.ReadFile(target); err == nil {
+		prev = existing
+		hadPrev = true
+	}
+
+	if err := atomicWriteFile(target, []byte(content), 0o644); err != nil {
+		return "", err
+	}
+
+	// Validate active service config when applicable; automatically roll back on failure
+	var valErr error
+	switch svc {
+	case "nginx":
+		_, valErr = h.runner.Run(ctx, "nginx", "-t")
+	case "caddy":
+		_, valErr = h.runner.Run(ctx, "caddy", "validate", "--config", "/etc/caddy/Caddyfile")
+	case "apache2":
+		_, valErr = h.runner.Run(ctx, "apache2ctl", "configtest")
+	}
+	if valErr != nil {
+		if hadPrev {
+			_ = atomicWriteFile(target, prev, 0o644)
+		} else {
+			_ = os.Remove(target)
+		}
+		return "", fmt.Errorf("service_templates: validation failed for %s (rolled back): %w", name, valErr)
+	}
+
+	return fmt.Sprintf("applied conf-custom override %s (%d bytes)", name, len(content)), nil
 }
