@@ -286,6 +286,7 @@ func (h *WebHandler) parseSpec(job datalog.Job) (WebSiteSpec, error) {
 		NginxDirectives:  strField(src, "nginx_directives", ""),
 		ApacheDirectives: strField(src, "apache_directives", ""),
 		CaddyDirectives:  strField(src, "caddy_directives", ""),
+		VhostProfile:     strings.ToLower(strings.TrimSpace(strField(src, "vhost_profile", "default"))),
 		BackendHost:      h.DefaultBackendHost,
 		BackendPort:      h.DefaultBackendPort,
 		AcmeWebroot:      h.AcmeWebroot,

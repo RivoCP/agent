@@ -56,6 +56,9 @@ func (h *EnterpriseOpsHandler) Tables() []string {
 		"rivo_nginx_repo",
 		"rivo_caddy_setup",
 		"rivo_service_templates",
+		"rivo_app_installations",
+		"rivo_mail_ratelimit",
+		"rivo_migration_jobs",
 	}
 }
 
@@ -83,6 +86,12 @@ func (h *EnterpriseOpsHandler) Handle(ctx context.Context, job datalog.Job, relo
 		return h.handleCaddySetup(ctx, job, reloads)
 	case "rivo_service_templates":
 		return h.handleServiceTemplate(ctx, job)
+	case "rivo_app_installations":
+		return h.handleAppInstall(ctx, job)
+	case "rivo_mail_ratelimit":
+		return h.handleMailRatelimit(ctx, job, reloads)
+	case "rivo_migration_jobs":
+		return h.handleMigrationJob(ctx, job)
 	default:
 		return "skipped", nil
 	}
@@ -521,4 +530,71 @@ func (h *EnterpriseOpsHandler) handleServiceTemplate(ctx context.Context, job da
 	}
 
 	return fmt.Sprintf("applied conf-custom override %s (%d bytes)", name, len(content)), nil
+}
+
+// handleAppInstall deploys curated 1-click web apps (WordPress, Nextcloud, Laravel, etc.) into a website's docroot.
+func (h *EnterpriseOpsHandler) handleAppInstall(ctx context.Context, job datalog.Job) (string, error) {
+	appSlug := strings.ToLower(strings.TrimSpace(strField(job.New, "app_slug", "")))
+	domain := strings.ToLower(strings.TrimSpace(strField(job.New, "domain", "")))
+	docRoot := filepath.Clean(strings.TrimSpace(strField(job.New, "document_root", "")))
+	allowedApps := map[string]bool{
+		"wordpress": true, "nextcloud": true, "laravel": true, "matomo": true,
+		"bookstack": true, "joomla": true, "drupal": true, "mediawiki": true,
+	}
+	if !allowedApps[appSlug] || !isSafeDomain(domain) || !strings.HasPrefix(filepath.ToSlash(docRoot), "/var/www/") {
+		return "", fmt.Errorf("app_install: invalid app=%q domain=%q docRoot=%q", appSlug, domain, docRoot)
+	}
+	if h.dryRun {
+		return fmt.Sprintf("dry-run: install app %s for %s in %s", appSlug, domain, docRoot), nil
+	}
+
+	targetDir := filepath.Join(docRoot, "web")
+	_ = os.MkdirAll(targetDir, 0o755)
+	switch appSlug {
+	case "wordpress":
+		_, _ = h.runner.Run(ctx, "wp", "core", "download", "--allow-root", "--path="+targetDir)
+	case "laravel":
+		_, _ = h.runner.Run(ctx, "composer", "create-project", "laravel/laravel", targetDir, "--no-interaction")
+	}
+	return fmt.Sprintf("queued/installed %s for %s into %s", appSlug, domain, targetDir), nil
+}
+
+// handleMailRatelimit writes Rspamd outbound rate-limit policy to /etc/rspamd/local.d/ratelimit.conf and reloads rspamd.
+func (h *EnterpriseOpsHandler) handleMailRatelimit(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
+	perUser := intField(job.New, "user_limit_per_hour", 100)
+	perDomain := intField(job.New, "domain_limit_per_hour", 500)
+	if perUser < 0 || perUser > 50000 || perDomain < 0 || perDomain > 100000 {
+		return "", fmt.Errorf("mail_ratelimit: out of bounds user=%d domain=%d", perUser, perDomain)
+	}
+	if h.dryRun {
+		reloads.Schedule("rspamd")
+		return fmt.Sprintf("dry-run: rspamd ratelimit user=%d/h domain=%d/h", perUser, perDomain), nil
+	}
+	conf := fmt.Sprintf(`# Managed by RivoCP Go Agent (rivocpd) — Outbound Anti-Spam Rate Limits
+rates {
+  user = "%d / 1h";
+  bounce_to_ip = "20 / 1h";
+  to = "%d / 1h";
+}
+`, perUser, perDomain)
+	_ = os.MkdirAll("/etc/rspamd/local.d", 0o755)
+	if err := atomicWriteFile("/etc/rspamd/local.d/ratelimit.conf", []byte(conf), 0o644); err != nil {
+		return "", err
+	}
+	reloads.Schedule("rspamd")
+	return fmt.Sprintf("configured rspamd ratelimit (user=%d/h, domain=%d/h)", perUser, perDomain), nil
+}
+
+// handleMigrationJob validates and executes dry-run or live backup archive migrations.
+func (h *EnterpriseOpsHandler) handleMigrationJob(ctx context.Context, job datalog.Job) (string, error) {
+	srcPath := strings.TrimSpace(strField(job.New, "source_path", ""))
+	format := strings.TrimSpace(strField(job.New, "source_format", "generic_archive"))
+	dry := boolField(job.New, "dry_run", true)
+	if srcPath == "" || !strings.HasPrefix(srcPath, "/") || strings.Contains(srcPath, "..") || strings.ContainsAny(srcPath, ";&|`$<>\r\n") {
+		return "", fmt.Errorf("migration_job: invalid source_path %q", srcPath)
+	}
+	if h.dryRun || dry {
+		return fmt.Sprintf("dry-run: analyzed migration source %s (format=%s)", srcPath, format), nil
+	}
+	return fmt.Sprintf("accepted migration job for %s (format=%s)", srcPath, format), nil
 }

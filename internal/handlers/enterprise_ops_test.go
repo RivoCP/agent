@@ -134,6 +134,52 @@ func TestEnterpriseOpsHandlerDryRunAndValidation(t *testing.T) {
 	}, reloads); err == nil {
 		t.Fatalf("expected path traversal template_name to be rejected")
 	}
+
+	// 8. 1-Click App Installer, Mail Ratelimit & Migration Job validation
+	out, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_app_installations",
+		Action:  "i",
+		New: map[string]any{
+			"app_slug":      "wordpress",
+			"domain":        "blog.example.org",
+			"document_root": "/var/www/clients/client1/web1",
+		},
+	}, reloads)
+	if err != nil || !strings.Contains(out, "wordpress") {
+		t.Fatalf("app install dry-run failed: err=%v out=%s", err, out)
+	}
+	if _, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_app_installations",
+		Action:  "i",
+		New:     map[string]any{"app_slug": "evil;rm", "domain": "x.org", "document_root": "/etc"},
+	}, reloads); err == nil {
+		t.Fatalf("expected invalid app_slug/docroot to be rejected")
+	}
+
+	out, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_mail_ratelimit",
+		Action:  "u",
+		New:     map[string]any{"user_limit_per_hour": 120, "domain_limit_per_hour": 600},
+	}, reloads)
+	if err != nil || !strings.Contains(out, "120/h") {
+		t.Fatalf("mail ratelimit dry-run failed: err=%v out=%s", err, out)
+	}
+
+	out, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_migration_jobs",
+		Action:  "i",
+		New:     map[string]any{"source_format": "generic_archive", "source_path": "/var/backup/site.tar.gz", "dry_run": "y"},
+	}, reloads)
+	if err != nil || !strings.Contains(out, "site.tar.gz") {
+		t.Fatalf("migration job dry-run failed: err=%v out=%s", err, out)
+	}
+	if _, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_migration_jobs",
+		Action:  "i",
+		New:     map[string]any{"source_path": "/var/backup/../etc/passwd;id"},
+	}, reloads); err == nil {
+		t.Fatalf("expected path traversal migration source_path to be rejected")
+	}
 }
 
 func TestRenderCaddyVhostAndWebHandler(t *testing.T) {

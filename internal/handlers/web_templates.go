@@ -37,6 +37,7 @@ type WebSiteSpec struct {
 	NginxDirectives  string
 	ApacheDirectives string
 	CaddyDirectives  string
+	VhostProfile     string // "default", "wordpress", "laravel", "nextcloud", "spa", "proxy"
 	BackendHost      string
 	BackendPort      int
 	AcmeWebroot      string
@@ -65,6 +66,9 @@ func RenderNginxVhost(s WebSiteSpec) string {
 	var b strings.Builder
 	names := strings.Join(s.ServerNames(), " ")
 	webRoot := s.DocumentRoot + "/web"
+	if s.VhostProfile == "laravel" {
+		webRoot = s.DocumentRoot + "/web/public"
+	}
 	logDir := s.DocumentRoot + "/log"
 
 	fmt.Fprintf(&b, "# Managed by RivoCP Go Agent (rivocpd) — %s (mode: %s)\n", s.Domain, s.ServerMode)
@@ -181,8 +185,20 @@ func writeNginxLocations(b *strings.Builder, s WebSiteSpec) {
 		b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
 		b.WriteString("    }\n")
 	} else {
+		if s.VhostProfile == "wordpress" {
+			b.WriteString("    location = /xmlrpc.php { deny all; access_log off; log_not_found off; }\n")
+			b.WriteString("    location ~* /(?:uploads|files)/.*\\.php$ { deny all; }\n\n")
+		} else if s.VhostProfile == "nextcloud" {
+			b.WriteString("    client_max_body_size 10G;\n")
+			b.WriteString("    location = /.well-known/carddav { return 301 $scheme://$host/remote.php/dav; }\n")
+			b.WriteString("    location = /.well-known/caldav { return 301 $scheme://$host/remote.php/dav; }\n\n")
+		}
 		b.WriteString("    location / {\n")
-		b.WriteString("        try_files $uri $uri/ /index.php?$args;\n")
+		if s.VhostProfile == "spa" {
+			b.WriteString("        try_files $uri $uri/ /index.html;\n")
+		} else {
+			b.WriteString("        try_files $uri $uri/ /index.php?$args;\n")
+		}
 		b.WriteString("    }\n")
 		if s.PHPMode == "php-fpm" && s.PHPSocket != "" {
 			b.WriteString("\n    location ~ \\.php$ {\n")
@@ -342,6 +358,9 @@ func RenderCaddyVhost(s WebSiteSpec) string {
 	var b strings.Builder
 	names := s.ServerNames()
 	webRoot := s.DocumentRoot + "/web"
+	if s.VhostProfile == "laravel" {
+		webRoot = s.DocumentRoot + "/web/public"
+	}
 	logDir := s.DocumentRoot + "/log"
 
 	siteLabels := make([]string, 0, len(names))
@@ -400,7 +419,16 @@ func RenderCaddyVhost(s WebSiteSpec) string {
 	}
 
 	if !handled {
-		if s.PHPMode == "php-fpm" && s.PHPSocket != "" {
+		if s.VhostProfile == "wordpress" {
+			b.WriteString("\t@wpblocked path /xmlrpc.php /wp-config.php /wp-content/uploads/*.php\n")
+			b.WriteString("\trespond @wpblocked 403\n\n")
+		} else if s.VhostProfile == "nextcloud" {
+			b.WriteString("\tredir /.well-known/carddav /remote.php/dav 301\n")
+			b.WriteString("\tredir /.well-known/caldav /remote.php/dav 301\n\n")
+		} else if s.VhostProfile == "spa" {
+			b.WriteString("\ttry_files {path} /index.html\n")
+		}
+		if s.PHPMode == "php-fpm" && s.PHPSocket != "" && s.VhostProfile != "spa" {
 			fmt.Fprintf(&b, "\tphp_fastcgi unix/%s\n", s.PHPSocket)
 		}
 		b.WriteString("\tfile_server\n")
