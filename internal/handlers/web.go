@@ -101,18 +101,47 @@ func (h *WebHandler) Handle(ctx context.Context, job datalog.Job, reloads *Reloa
 		return "", err
 	}
 
-	// 4. Render & atomically write NGINX and/or Apache2 vhosts (honoring conf-custom overrides)
+	// 4. Render & atomically write NGINX, Apache2, and/or Caddy vhosts (honoring conf-custom overrides)
+	serverNames := spec.ServerNames()
+	aliasList := ""
+	if len(serverNames) > 1 {
+		aliasList = strings.Join(serverNames[1:], " ")
+	}
+	caddyLabels := make([]string, 0, len(serverNames))
+	for _, n := range serverNames {
+		if !spec.SSL {
+			caddyLabels = append(caddyLabels, "http://"+n)
+		} else {
+			caddyLabels = append(caddyLabels, n)
+		}
+	}
+
 	tmplVars := map[string]any{
-		"domain":            spec.Domain,
-		"document_root":     spec.DocumentRoot,
-		"web_document_root": spec.DocumentRoot + "/web",
-		"ssl_enabled":       spec.SSL,
-		"ssl_cert":          spec.SSLCertFile,
-		"ssl_key":           spec.SSLKeyFile,
-		"php_socket":        spec.PHPSocket,
-		"nginx_directives":  spec.NginxDirectives,
-		"apache_directives": spec.ApacheDirectives,
-		"caddy_directives":  spec.CaddyDirectives,
+		"domain":             spec.Domain,
+		"alias":              aliasList,
+		"server_names":       strings.Join(caddyLabels, ", "),
+		"ip_address":         "*",
+		"http_port":          "80",
+		"https_port":         "443",
+		"ipv6_wildcard":      true,
+		"nginx_full_version": "1.27.0",
+		"document_root":      spec.DocumentRoot,
+		"web_document_root":  spec.DocumentRoot + "/web",
+		"system_user":        spec.SystemUser,
+		"system_group":       spec.SystemGroup,
+		"acme_webroot":       spec.AcmeWebroot,
+		"ssl_enabled":        spec.SSL,
+		"ssl_hsts":           spec.SSLHSTS,
+		"rewrite_to_https":   spec.RewriteToHTTPS,
+		"ssl_cert":           spec.SSLCertFile,
+		"ssl_key":            spec.SSLKeyFile,
+		"ssl_crt_file":       spec.SSLCertFile,
+		"ssl_key_file":       spec.SSLKeyFile,
+		"php_socket":         spec.PHPSocket,
+		"fpm_socket":         spec.PHPSocket,
+		"nginx_directives":   spec.NginxDirectives,
+		"apache_directives":  spec.ApacheDirectives,
+		"caddy_directives":   spec.CaddyDirectives,
 	}
 
 	if spec.ServerMode == "caddy" {

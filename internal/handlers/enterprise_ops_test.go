@@ -9,6 +9,7 @@ import (
 
 	"github.com/RivoCP/agent/internal/datalog"
 	"github.com/RivoCP/agent/internal/execsafe"
+	"github.com/RivoCP/agent/internal/templates"
 )
 
 func TestEnterpriseOpsHandlerDryRunAndValidation(t *testing.T) {
@@ -177,6 +178,36 @@ func TestRenderCaddyVhostAndWebHandler(t *testing.T) {
 	for _, rec := range caddyRunner.Recorded {
 		if rec.Binary == "acme.sh" || rec.Binary == "certbot" {
 			t.Fatalf("caddy mode must not invoke external ACME client, got: %s %v", rec.Binary, rec.Args)
+		}
+	}
+
+	// Verify conf-custom override receives full master template variables (server_names, ssl_crt_file, fpm_socket, alias)
+	confDir := filepath.Join(tmp, "conf")
+	customDir := filepath.Join(tmp, "conf-custom")
+	_ = os.MkdirAll(customDir, 0o755)
+	_ = os.WriteFile(filepath.Join(customDir, "caddy_vhost.conf.master"), []byte("<tmpl_var name='server_names'> { # alias=<tmpl_var name='alias'> crt=<tmpl_var name='ssl_crt_file'> fpm=<tmpl_var name='fpm_socket'>\n}\n"), 0o644)
+	wh.Templates = templates.NewEngine(confDir, customDir)
+	_, err = wh.Handle(context.Background(), datalog.Job{
+		DBTable: "web_domain",
+		Action:  "u",
+		New: map[string]any{
+			"domain_id":       2,
+			"domain":          "custom.example.org",
+			"subdomain":       "www",
+			"web_server_mode": "caddy",
+			"php":             "php-fpm",
+			"php_version":     "8.5",
+			"ssl":             "y",
+			"ssl_letsencrypt": "y",
+		},
+	}, reloads)
+	if err != nil {
+		t.Fatalf("conf-custom caddy override failed: %v", err)
+	}
+	rawCustom, _ := os.ReadFile(filepath.Join(wh.CaddySitesEnabled, "100-custom.example.org.caddy"))
+	for _, want := range []string{"custom.example.org, www.custom.example.org", "alias=www.custom.example.org", "crt=", "fpm="} {
+		if !strings.Contains(string(rawCustom), want) {
+			t.Fatalf("expected conf-custom output to contain %q, got: %s", want, string(rawCustom))
 		}
 	}
 }

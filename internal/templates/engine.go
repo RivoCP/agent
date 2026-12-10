@@ -9,7 +9,8 @@ import (
 )
 
 var (
-	tmplVarRe = regexp.MustCompile(`\{tmpl_var\s+name=['"]([^'"]+)['"]\}`)
+	// Support both <tmpl_var name='...'> (vlibTemplate / server/conf/*.master) and {tmpl_var name='...'}.
+	tmplVarRe = regexp.MustCompile(`[<\{]tmpl_var\s+name=['"]([^'"]+)['"]\s*/?[>\}]`)
 	tmplIfRe  = regexp.MustCompile(`(?s)<tmpl_if\s+name=['"]([^'"]+)['"]>(.*?)(?:<tmpl_else>(.*?))?</tmpl_if>`)
 )
 
