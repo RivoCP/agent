@@ -73,6 +73,24 @@ func TestEnterpriseOpsHandlerDryRunAndValidation(t *testing.T) {
 	if !strings.Contains(out, "RivoCP/demo-app@main") {
 		t.Fatalf("unexpected git deploy output: %s", out)
 	}
+
+	// 5. Official nginx.org repo switch validates channel & schedules nginx reload
+	out, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_nginx_repo",
+		New:     map[string]any{"channel": "mainline"},
+	}, reloads)
+	if err != nil {
+		t.Fatalf("nginx repo switch failed: %v", err)
+	}
+	if !strings.Contains(out, "mainline") {
+		t.Fatalf("unexpected nginx repo output: %s", out)
+	}
+	if _, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_nginx_repo",
+		New:     map[string]any{"channel": "invalid;rm -rf /"},
+	}, reloads); err == nil {
+		t.Fatalf("expected invalid nginx repo channel to be rejected")
+	}
 }
 
 func TestUpsertPostfixMapEntry(t *testing.T) {

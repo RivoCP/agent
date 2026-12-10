@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Official `nginx.org` Repository Handler (`internal/handlers/enterprise_ops.go`):** Added native `rivo_nginx_repo` handler configuring the official `nginx.org` GPG key, APT `sources.list.d/nginx.list` + `99nginx` pinning (`Pin-Priority: 900`), installing/upgrading official `nginx`, ensuring `/etc/nginx/sites-enabled/*` & `user www-data;`, and reloading after `nginx -t`.
+
 ## [0.0.1] - 2026-12-08
 
 > **First Public Beta (`0.x.x` development series)** — Zero-dependency Go provisioning & realtime monitoring daemon (`rivocpd`).

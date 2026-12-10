@@ -52,6 +52,7 @@ func (h *EnterpriseOpsHandler) Tables() []string {
 		"rivo_docker_cron_jobs",
 		"rivo_docker_backups",
 		"rivo_github_deployments",
+		"rivo_nginx_repo",
 	}
 }
 
@@ -73,6 +74,8 @@ func (h *EnterpriseOpsHandler) Handle(ctx context.Context, job datalog.Job, relo
 		return h.handleDockerBackup(ctx, job)
 	case "rivo_github_deployments":
 		return h.handleGitDeploy(ctx, job, reloads)
+	case "rivo_nginx_repo":
+		return h.handleNginxRepo(ctx, job, reloads)
 	default:
 		return "skipped", nil
 	}
@@ -292,4 +295,93 @@ func (h *EnterpriseOpsHandler) handleGitDeploy(ctx context.Context, job datalog.
 		reloads.Schedule("nginx")
 	}
 	return fmt.Sprintf("git_deploy processed for %s@%s (%s)", repo, branch, targetType), nil
+}
+
+func (h *EnterpriseOpsHandler) handleNginxRepo(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
+	channel := strings.ToLower(strings.TrimSpace(strField(job.New, "channel", "mainline")))
+	if channel != "mainline" && channel != "stable" && channel != "distro" {
+		return "", fmt.Errorf("nginx_repo: invalid channel %q", channel)
+	}
+	if h.dryRun {
+		reloads.Schedule("nginx")
+		return fmt.Sprintf("dry-run: switch nginx package source to %s", channel), nil
+	}
+
+	if channel == "distro" {
+		_ = os.Remove("/etc/apt/sources.list.d/nginx.list")
+		_ = os.Remove("/etc/apt/preferences.d/99nginx")
+		_ = os.Remove("/etc/yum.repos.d/nginx.repo")
+		reloads.Schedule("nginx")
+		return "removed official nginx.org repo files (distro default restored)", nil
+	}
+
+	// Debian / Ubuntu APT setup
+	if _, err := os.Stat("/etc/apt"); err == nil {
+		osID := "debian"
+		codename := "bookworm"
+		if raw, err := os.ReadFile("/etc/os-release"); err == nil {
+			for _, line := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(line, "ID=") {
+					osID = strings.Trim(strings.TrimPrefix(line, "ID="), "\"'")
+				} else if strings.HasPrefix(line, "VERSION_CODENAME=") {
+					codename = strings.Trim(strings.TrimPrefix(line, "VERSION_CODENAME="), "\"'")
+				}
+			}
+		}
+		if osID != "debian" && osID != "ubuntu" {
+			return "", fmt.Errorf("nginx_repo: unsupported apt OS %q", osID)
+		}
+
+		basePath := fmt.Sprintf("https://nginx.org/packages/%s", osID)
+		if channel == "mainline" {
+			basePath = fmt.Sprintf("https://nginx.org/packages/mainline/%s", osID)
+		}
+
+		keyOut, err := h.runner.Run(ctx, "curl", "-fsSL", "https://nginx.org/keys/nginx_signing.key")
+		if err != nil {
+			return "", fmt.Errorf("download nginx signing key: %w", err)
+		}
+		tmpKey, err := os.CreateTemp("", "nginx-key-*.asc")
+		if err != nil {
+			return "", err
+		}
+		defer os.Remove(tmpKey.Name())
+		_, _ = tmpKey.WriteString(keyOut.Stdout)
+		_ = tmpKey.Close()
+
+		if _, err := h.runner.Run(ctx, "gpg", "--dearmor", "--yes", "-o", "/usr/share/keyrings/nginx-archive-keyring.gpg", tmpKey.Name()); err != nil {
+			return "", fmt.Errorf("gpg dearmor nginx key: %w", err)
+		}
+		_ = os.Chmod("/usr/share/keyrings/nginx-archive-keyring.gpg", 0o644)
+
+		listContent := fmt.Sprintf("deb [signed-by=/usr/share/keyrings/nginx-archive-keyring.gpg] %s %s nginx\n", basePath, codename)
+		if err := os.WriteFile("/etc/apt/sources.list.d/nginx.list", []byte(listContent), 0o644); err != nil {
+			return "", err
+		}
+		pinContent := "Package: *\nPin: origin nginx.org\nPin: release o=nginx\nPin-Priority: 900\n"
+		if err := os.WriteFile("/etc/apt/preferences.d/99nginx", []byte(pinContent), 0o644); err != nil {
+			return "", err
+		}
+
+		if _, err := h.runner.Run(ctx, "apt-get", "update", "-qq"); err != nil {
+			return "", fmt.Errorf("apt-get update: %w", err)
+		}
+		if _, err := h.runner.Run(ctx, "apt-get", "install", "-y", "nginx"); err != nil {
+			return "", fmt.Errorf("apt-get install nginx: %w", err)
+		}
+		_ = os.MkdirAll("/etc/nginx/sites-available", 0o755)
+		_ = os.MkdirAll("/etc/nginx/sites-enabled", 0o755)
+		_ = os.MkdirAll("/etc/nginx/snippets", 0o755)
+		if rawConf, err := os.ReadFile("/etc/nginx/nginx.conf"); err == nil {
+			conf := strings.Replace(string(rawConf), "user  nginx;", "user www-data;", 1)
+			conf = strings.Replace(conf, "user nginx;", "user www-data;", 1)
+			if !strings.Contains(conf, "/etc/nginx/sites-enabled") {
+				conf = strings.Replace(conf, "include /etc/nginx/conf.d/*.conf;", "include /etc/nginx/conf.d/*.conf;\n    include /etc/nginx/sites-enabled/*;", 1)
+			}
+			_ = os.WriteFile("/etc/nginx/nginx.conf", []byte(conf), 0o644)
+		}
+	}
+
+	reloads.Schedule("nginx")
+	return fmt.Sprintf("switched to official nginx.org (%s) package and ensured sites-enabled layout", channel), nil
 }
