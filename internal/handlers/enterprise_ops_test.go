@@ -142,7 +142,8 @@ func TestRenderCaddyVhostAndWebHandler(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
-	wh := NewWebHandler(execsafe.NewRunner(true), false)
+	caddyRunner := execsafe.NewRunner(true)
+	wh := NewWebHandler(caddyRunner, false)
 	wh.WebRootPrefix = filepath.Join(tmp, "www")
 	wh.CaddySitesAvailable = filepath.Join(tmp, "caddy-avail")
 	wh.CaddySitesEnabled = filepath.Join(tmp, "caddy-enabled")
@@ -171,6 +172,12 @@ func TestRenderCaddyVhostAndWebHandler(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(wh.CaddySitesEnabled, "100-caddy.example.org.caddy")); err != nil {
 		t.Fatalf("expected enabled caddy vhost file: %v", err)
+	}
+	// Verify external acme.sh / certbot were NOT invoked in Caddy Auto-HTTPS mode
+	for _, rec := range caddyRunner.Recorded {
+		if rec.Binary == "acme.sh" || rec.Binary == "certbot" {
+			t.Fatalf("caddy mode must not invoke external ACME client, got: %s %v", rec.Binary, rec.Args)
+		}
 	}
 }
 

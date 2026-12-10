@@ -316,6 +316,11 @@ func (h *WebHandler) provisionSSL(ctx context.Context, s *WebSiteSpec) error {
 	}
 
 	if s.SSLLetsEncrypt {
+		// Caddy manages ACME (Let's Encrypt / ZeroSSL) certificates natively via Auto-HTTPS.
+		// Never invoke external acme.sh or certbot in caddy mode to avoid port-80/443 ACME conflicts.
+		if s.ServerMode == "caddy" {
+			return nil
+		}
 		args := []string{"--issue", "--keylength", "ec-256", "-w", s.AcmeWebroot}
 		for _, name := range s.ServerNames() {
 			if !strings.HasPrefix(name, "*.") {

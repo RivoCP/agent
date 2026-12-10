@@ -58,6 +58,15 @@ func NewDefaultScheduler(runner *execsafe.Runner, logger *slog.Logger) *Schedule
 			Name:     "900-letsencrypt_renew",
 			Interval: 12 * time.Hour,
 			Run: func(ctx context.Context) error {
+				// Skip external acme.sh renewal when Caddy Auto-HTTPS is active or acme.sh is not installed.
+				if _, err := os.Stat("/etc/caddy/Caddyfile"); err == nil {
+					if _, err := runner.Run(ctx, "systemctl", "is-active", "caddy"); err == nil {
+						return nil
+					}
+				}
+				if _, err := os.Stat("/root/.acme.sh/acme.sh"); err != nil {
+					return nil
+				}
 				_, err := runner.Run(ctx, "acme.sh", "--cron", "--home", "/root/.acme.sh")
 				return err
 			},
