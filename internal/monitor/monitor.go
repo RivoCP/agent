@@ -108,7 +108,7 @@ func Collect(ctx context.Context, runner *execsafe.Runner) Snapshot {
 			}
 			return 0
 		}
-		snap.Services["webserver"] = check("nginx", "apache2", "httpd")
+		snap.Services["webserver"] = check("nginx", "apache2", "httpd", "caddy")
 		snap.Services["smtp_server"] = check("postfix")
 		dovecot := check("dovecot")
 		snap.Services["imap_server"] = dovecot
