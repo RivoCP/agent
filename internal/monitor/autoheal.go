@@ -23,7 +23,7 @@ func NewDefaultAutoHealer(runner *execsafe.Runner, logger *slog.Logger) *AutoHea
 	return &AutoHealer{
 		runner:   runner,
 		logger:   logger,
-		units:    []string{"nginx", "apache2", "mariadb", "postfix", "dovecot", "rspamd", "bind9", "pure-ftpd-mysql", "crowdsec"},
+		units:    []string{"nginx", "apache2", "caddy", "mariadb", "postfix", "dovecot", "rspamd", "bind9", "pure-ftpd-mysql", "crowdsec"},
 		cooldown: 2 * time.Minute,
 		lastHeal: make(map[string]time.Time),
 	}

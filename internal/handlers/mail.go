@@ -26,6 +26,8 @@ type MailHandler struct {
 	MtaStsRoot          string
 	NginxSitesAvailable string
 	NginxSitesEnabled   string
+	CaddySitesAvailable string
+	CaddySitesEnabled   string
 	AcmeWebroot         string
 }
 
@@ -41,6 +43,8 @@ func NewMailHandler(runner *execsafe.Runner, dryRun bool) *MailHandler {
 		MtaStsRoot:          "/var/www/mta-sts",
 		NginxSitesAvailable: "/etc/nginx/sites-available",
 		NginxSitesEnabled:   "/etc/nginx/sites-enabled",
+		CaddySitesAvailable: "/etc/caddy/sites-available",
+		CaddySitesEnabled:   "/etc/caddy/sites-enabled",
 		AcmeWebroot:         "/usr/local/rivocp/interface/acme",
 	}
 }
@@ -267,6 +271,34 @@ func (h *MailHandler) handleMtaSts(ctx context.Context, job datalog.Job, reloads
 		if err := atomicWriteFile(policyPath, []byte(policy), 0o644); err != nil {
 			return "", err
 		}
+	}
+
+	// On Caddy nodes, provision a native Auto-HTTPS Caddyfile snippet (skipping external acme.sh)
+	if strings.EqualFold(strField(src, "web_server_mode", ""), "caddy") {
+		caddySts := fmt.Sprintf(`# Managed by RivoCP Go Agent (rivocpd) — MTA-STS for %s
+%s {
+	root * %s
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	handle /.well-known/mta-sts.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control "public, max-age=300"
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}
+`, domain, stsHost, filepath.ToSlash(siteDir))
+		if !h.dryRun {
+			if err := writeCaddySnippet(h.CaddySitesAvailable, h.CaddySitesEnabled, "100-mta-sts."+domain+".caddy", caddySts); err != nil {
+				return "", err
+			}
+		}
+		reloads.Schedule("caddy")
+		return fmt.Sprintf("provisioned MTA-STS (%s) via Caddy Auto-HTTPS for %s", mode, domain), nil
 	}
 
 	// Issue/install EC-256 certificate for mta-sts.<domain> via acme.sh

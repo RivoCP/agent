@@ -21,6 +21,8 @@ type DockerHandler struct {
 	StacksBaseDir       string
 	NginxSitesAvailable string
 	NginxSitesEnabled   string
+	CaddySitesAvailable string
+	CaddySitesEnabled   string
 	AcmeWebroot         string
 }
 
@@ -31,6 +33,8 @@ func NewDockerHandler(runner *execsafe.Runner, dryRun bool) *DockerHandler {
 		StacksBaseDir:       "/opt/rivocp-stacks",
 		NginxSitesAvailable: "/etc/nginx/sites-available",
 		NginxSitesEnabled:   "/etc/nginx/sites-enabled",
+		CaddySitesAvailable: "/etc/caddy/sites-available",
+		CaddySitesEnabled:   "/etc/caddy/sites-enabled",
 		AcmeWebroot:         "/usr/local/rivocp/interface/acme",
 	}
 }
@@ -144,6 +148,15 @@ networks:
 			}
 		}
 		composeArgs = append(composeArgs, "-f", overrideFile)
+	} else if proxyMode == "caddy" && domain != "" {
+		sslEnabled := boolField(src, "ssl_enabled", true)
+		caddyContent := RenderReverseProxyCaddyVhost(domain, port, sslEnabled)
+		if !h.dryRun {
+			if err := writeCaddySnippet(h.CaddySitesAvailable, h.CaddySitesEnabled, "100-docker-"+stackName+".caddy", caddyContent); err != nil {
+				return "", err
+			}
+		}
+		reloads.Schedule("caddy")
 	} else if proxyMode == "nginx" && domain != "" {
 		sslEnabled := boolField(src, "ssl_enabled", true)
 		sslDir := filepath.Join(stackDir, "ssl")

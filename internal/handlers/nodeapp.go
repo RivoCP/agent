@@ -22,6 +22,8 @@ type NodeAppHandler struct {
 	SystemdDir          string
 	NginxSitesAvailable string
 	NginxSitesEnabled   string
+	CaddySitesAvailable string
+	CaddySitesEnabled   string
 	AcmeWebroot         string
 }
 
@@ -33,6 +35,8 @@ func NewNodeAppHandler(runner *execsafe.Runner, dryRun bool) *NodeAppHandler {
 		SystemdDir:          "/etc/systemd/system",
 		NginxSitesAvailable: "/etc/nginx/sites-available",
 		NginxSitesEnabled:   "/etc/nginx/sites-enabled",
+		CaddySitesAvailable: "/etc/caddy/sites-available",
+		CaddySitesEnabled:   "/etc/caddy/sites-enabled",
 		AcmeWebroot:         "/usr/local/rivocp/interface/acme",
 	}
 }
@@ -168,8 +172,58 @@ WantedBy=multi-user.target
 		}
 	}
 
+	proxyMode := strings.ToLower(strings.TrimSpace(strField(src, "web_server_mode", "")))
+	if proxyMode == "caddy" {
+		if !h.dryRun {
+			caddyContent := RenderReverseProxyCaddyVhost(domain, port, sslEnabled)
+			if err := writeCaddySnippet(h.CaddySitesAvailable, h.CaddySitesEnabled, "100-node-"+appName+".caddy", caddyContent); err != nil {
+				return "", err
+			}
+		}
+		reloads.Schedule("caddy")
+		return fmt.Sprintf("provisioned Node.js %s app %s on %s (caddy) -> 127.0.0.1:%d", nodeVer, appName, domain, port), nil
+	}
+
 	reloads.Schedule("nginx")
 	return fmt.Sprintf("provisioned Node.js %s app %s on %s -> 127.0.0.1:%d", nodeVer, appName, domain, port), nil
+}
+
+// RenderReverseProxyCaddyVhost generates a Caddyfile reverse proxy snippet with Auto-HTTPS & WebSocket support.
+func RenderReverseProxyCaddyVhost(domain string, port int, ssl bool) string {
+	label := domain
+	if !ssl {
+		label = "http://" + domain
+	}
+	return fmt.Sprintf(`# Managed by RivoCP Go Agent (rivocpd) — Reverse Proxy %s
+%s {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:%d
+}
+`, domain, label, port)
+}
+
+func writeCaddySnippet(availDir, enabledDir, filename, content string) error {
+	if err := os.MkdirAll(availDir, 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(enabledDir, 0o755); err != nil {
+		return err
+	}
+	availPath := filepath.Join(availDir, filename)
+	enabledPath := filepath.Join(enabledDir, filename)
+	if err := atomicWriteFile(availPath, []byte(content), 0o644); err != nil {
+		return err
+	}
+	_ = os.Remove(enabledPath)
+	if runtime.GOOS == "windows" {
+		return atomicWriteFile(enabledPath, []byte(content), 0o644)
+	}
+	return os.Symlink(availPath, enabledPath)
 }
 
 // RenderNodeAppNginxVhost generates an HTTP/2+3 NGINX reverse proxy vhost with full WebSocket support.
