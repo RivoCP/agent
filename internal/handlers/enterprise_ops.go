@@ -532,33 +532,6 @@ func (h *EnterpriseOpsHandler) handleServiceTemplate(ctx context.Context, job da
 	return fmt.Sprintf("applied conf-custom override %s (%d bytes)", name, len(content)), nil
 }
 
-// handleAppInstall deploys curated 1-click web apps (WordPress, Nextcloud, Laravel, etc.) into a website's docroot.
-func (h *EnterpriseOpsHandler) handleAppInstall(ctx context.Context, job datalog.Job) (string, error) {
-	appSlug := strings.ToLower(strings.TrimSpace(strField(job.New, "app_slug", "")))
-	domain := strings.ToLower(strings.TrimSpace(strField(job.New, "domain", "")))
-	docRoot := filepath.Clean(strings.TrimSpace(strField(job.New, "document_root", "")))
-	allowedApps := map[string]bool{
-		"wordpress": true, "nextcloud": true, "laravel": true, "matomo": true,
-		"bookstack": true, "joomla": true, "drupal": true, "mediawiki": true,
-	}
-	if !allowedApps[appSlug] || !isSafeDomain(domain) || !strings.HasPrefix(filepath.ToSlash(docRoot), "/var/www/") {
-		return "", fmt.Errorf("app_install: invalid app=%q domain=%q docRoot=%q", appSlug, domain, docRoot)
-	}
-	if h.dryRun {
-		return fmt.Sprintf("dry-run: install app %s for %s in %s", appSlug, domain, docRoot), nil
-	}
-
-	targetDir := filepath.Join(docRoot, "web")
-	_ = os.MkdirAll(targetDir, 0o755)
-	switch appSlug {
-	case "wordpress":
-		_, _ = h.runner.Run(ctx, "wp", "core", "download", "--allow-root", "--path="+targetDir)
-	case "laravel":
-		_, _ = h.runner.Run(ctx, "composer", "create-project", "laravel/laravel", targetDir, "--no-interaction")
-	}
-	return fmt.Sprintf("queued/installed %s for %s into %s", appSlug, domain, targetDir), nil
-}
-
 // handleMailRatelimit writes Rspamd outbound rate-limit policy to /etc/rspamd/local.d/ratelimit.conf and reloads rspamd.
 func (h *EnterpriseOpsHandler) handleMailRatelimit(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
 	perUser := intField(job.New, "user_limit_per_hour", 100)
