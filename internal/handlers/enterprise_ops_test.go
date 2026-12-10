@@ -91,6 +91,87 @@ func TestEnterpriseOpsHandlerDryRunAndValidation(t *testing.T) {
 	}, reloads); err == nil {
 		t.Fatalf("expected invalid nginx repo channel to be rejected")
 	}
+
+	// 6. Caddy setup validates action & email and schedules caddy reload
+	out, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_caddy_setup",
+		New:     map[string]any{"action": "install", "acme_email": "admin@example.org"},
+	}, reloads)
+	if err != nil {
+		t.Fatalf("caddy setup failed: %v", err)
+	}
+	if !strings.Contains(out, "install") || !strings.Contains(out, "admin@example.org") {
+		t.Fatalf("unexpected caddy setup output: %s", out)
+	}
+	if _, err = h.Handle(context.Background(), datalog.Job{
+		DBTable: "rivo_caddy_setup",
+		New:     map[string]any{"action": "install", "acme_email": "bad\n{injected}"},
+	}, reloads); err == nil {
+		t.Fatalf("expected invalid caddy acme_email to be rejected")
+	}
+}
+
+func TestRenderCaddyVhostAndWebHandler(t *testing.T) {
+	spec := WebSiteSpec{
+		Domain:          "caddy.example.org",
+		Subdomain:       "www",
+		Active:          true,
+		ServerMode:      "caddy",
+		DocumentRoot:    "/var/www/clients/client1/web1",
+		PHPMode:         "php-fpm",
+		PHPVersion:      "8.5",
+		PHPSocket:       "/var/lib/php8.5-fpm/web1.sock",
+		SSL:             true,
+		SSLLetsEncrypt:  true,
+		SSLHSTS:         true,
+		CaddyDirectives: "header X-Custom \"rivocp\"",
+	}
+	vhost := RenderCaddyVhost(spec)
+	for _, want := range []string{
+		"caddy.example.org, www.caddy.example.org {",
+		"root * /var/www/clients/client1/web1/web",
+		"encode zstd gzip",
+		"php_fastcgi unix//var/lib/php8.5-fpm/web1.sock",
+		"file_server",
+		"Strict-Transport-Security",
+		"header X-Custom \"rivocp\"",
+	} {
+		if !strings.Contains(vhost, want) {
+			t.Fatalf("expected Caddyfile to contain %q, got:\n%s", want, vhost)
+		}
+	}
+
+	tmp := t.TempDir()
+	wh := NewWebHandler(execsafe.NewRunner(true), false)
+	wh.WebRootPrefix = filepath.Join(tmp, "www")
+	wh.CaddySitesAvailable = filepath.Join(tmp, "caddy-avail")
+	wh.CaddySitesEnabled = filepath.Join(tmp, "caddy-enabled")
+	wh.PhpFpmBaseDir = filepath.Join(tmp, "php")
+	wh.Templates = nil
+
+	reloads := NewReloadQueue()
+	msg, err := wh.Handle(context.Background(), datalog.Job{
+		DBTable: "web_domain",
+		Action:  "i",
+		New: map[string]any{
+			"domain":           "caddy.example.org",
+			"web_server_mode":  "caddy",
+			"php":              "php-fpm",
+			"php_version":      "8.5",
+			"ssl":              "y",
+			"ssl_letsencrypt":  "y",
+			"caddy_directives": "header X-Test \"1\"",
+		},
+	}, reloads)
+	if err != nil {
+		t.Fatalf("web handler caddy mode failed: %v", err)
+	}
+	if !strings.Contains(msg, "provisioned caddy site caddy.example.org") {
+		t.Fatalf("unexpected web handler message: %s", msg)
+	}
+	if _, err := os.Stat(filepath.Join(wh.CaddySitesEnabled, "100-caddy.example.org.caddy")); err != nil {
+		t.Fatalf("expected enabled caddy vhost file: %v", err)
+	}
 }
 
 func TestUpsertPostfixMapEntry(t *testing.T) {

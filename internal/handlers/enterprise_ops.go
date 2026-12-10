@@ -53,6 +53,7 @@ func (h *EnterpriseOpsHandler) Tables() []string {
 		"rivo_docker_backups",
 		"rivo_github_deployments",
 		"rivo_nginx_repo",
+		"rivo_caddy_setup",
 	}
 }
 
@@ -76,6 +77,8 @@ func (h *EnterpriseOpsHandler) Handle(ctx context.Context, job datalog.Job, relo
 		return h.handleGitDeploy(ctx, job, reloads)
 	case "rivo_nginx_repo":
 		return h.handleNginxRepo(ctx, job, reloads)
+	case "rivo_caddy_setup":
+		return h.handleCaddySetup(ctx, job, reloads)
 	default:
 		return "skipped", nil
 	}
@@ -384,4 +387,67 @@ func (h *EnterpriseOpsHandler) handleNginxRepo(ctx context.Context, job datalog.
 
 	reloads.Schedule("nginx")
 	return fmt.Sprintf("switched to official nginx.org (%s) package and ensured sites-enabled layout", channel), nil
+}
+
+// handleCaddySetup installs/configures Caddy from the official Cloudsmith APT or COPR DNF repository,
+// sets up /etc/caddy/sites-enabled/*.caddy, configures Auto-HTTPS email, and validates + reloads Caddy.
+func (h *EnterpriseOpsHandler) handleCaddySetup(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
+	action := strings.ToLower(strings.TrimSpace(strField(job.New, "action", "install")))
+	if action != "install" && action != "configure" && action != "reload" {
+		return "", fmt.Errorf("caddy_setup: invalid action %q (allowed: install, configure, reload)", action)
+	}
+	acmeEmail := strings.TrimSpace(strField(job.New, "acme_email", ""))
+	if acmeEmail != "" && (!strings.Contains(acmeEmail, "@") || strings.ContainsAny(acmeEmail, " \t\r\n{}#;")) {
+		return "", fmt.Errorf("caddy_setup: invalid acme_email %q", acmeEmail)
+	}
+
+	if h.dryRun {
+		reloads.Schedule("caddy")
+		return fmt.Sprintf("dry-run: caddy setup action=%s acme_email=%s", action, acmeEmail), nil
+	}
+
+	if action == "install" {
+		if _, err := os.Stat("/etc/redhat-release"); err == nil {
+			_, _ = h.runner.Run(ctx, "dnf", "-y", "copr", "enable", "@caddy/caddy")
+			if _, err := h.runner.Run(ctx, "dnf", "-y", "install", "caddy"); err != nil {
+				return "", fmt.Errorf("dnf install caddy: %w", err)
+			}
+		} else {
+			if keyOut, err := h.runner.Run(ctx, "curl", "-1sLf", "https://dl.cloudsmith.io/public/caddy/stable/gpg.key"); err == nil {
+				if tmpKey, err := os.CreateTemp("", "caddy-key-*.asc"); err == nil {
+					_, _ = tmpKey.WriteString(keyOut.Stdout)
+					_ = tmpKey.Close()
+					_, _ = h.runner.Run(ctx, "gpg", "--dearmor", "--yes", "-o", "/usr/share/keyrings/caddy-stable-archive-keyring.gpg", tmpKey.Name())
+					_ = os.Remove(tmpKey.Name())
+					_ = os.Chmod("/usr/share/keyrings/caddy-stable-archive-keyring.gpg", 0o644)
+				}
+			}
+			if listOut, err := h.runner.Run(ctx, "curl", "-1sLf", "https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt"); err == nil && strings.TrimSpace(listOut.Stdout) != "" {
+				_ = os.WriteFile("/etc/apt/sources.list.d/caddy-stable.list", []byte(listOut.Stdout), 0o644)
+			}
+			if _, err := h.runner.Run(ctx, "apt-get", "update", "-qq"); err != nil {
+				return "", fmt.Errorf("apt-get update: %w", err)
+			}
+			if _, err := h.runner.Run(ctx, "apt-get", "install", "-y", "caddy"); err != nil {
+				return "", fmt.Errorf("apt-get install caddy: %w", err)
+			}
+		}
+	}
+
+	_ = os.MkdirAll("/etc/caddy/sites-available", 0o755)
+	_ = os.MkdirAll("/etc/caddy/sites-enabled", 0o755)
+
+	var globalOpts strings.Builder
+	globalOpts.WriteString("# Managed by RivoCP Go Agent (rivocpd)\n{\n\tauto_https on\n")
+	if acmeEmail != "" {
+		fmt.Fprintf(&globalOpts, "\temail %s\n", acmeEmail)
+	}
+	globalOpts.WriteString("}\n\nimport /etc/caddy/sites-enabled/*.caddy\n")
+	if err := os.WriteFile("/etc/caddy/Caddyfile", []byte(globalOpts.String()), 0o644); err != nil {
+		return "", err
+	}
+
+	_, _ = h.runner.Run(ctx, "systemctl", "enable", "--now", "caddy")
+	reloads.Schedule("caddy")
+	return fmt.Sprintf("caddy %s completed and /etc/caddy/Caddyfile synchronized", action), nil
 }

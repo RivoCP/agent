@@ -36,11 +36,13 @@ type WebHandler struct {
 	NginxSitesEnabled   string
 	ApacheSitesAvail    string
 	ApacheSitesEnabled  string
+	CaddySitesAvailable string
+	CaddySitesEnabled   string
 	PhpFpmBaseDir       string // e.g. /etc/php -> <base>/<ver>/fpm/pool.d/<user>.conf
 	PhpSocketBaseDir    string // e.g. /var/lib
 	AcmeWebroot         string
 	AcmeClient          string // "acme.sh" or "certbot"
-	DefaultServerMode   string // "hybrid", "nginx", "apache2"
+	DefaultServerMode   string // "hybrid", "nginx", "apache2", "caddy"
 	DefaultBackendHost  string
 	DefaultBackendPort  int
 	Templates           *templates.Engine
@@ -55,6 +57,8 @@ func NewWebHandler(runner *execsafe.Runner, dryRun bool) *WebHandler {
 		NginxSitesEnabled:   "/etc/nginx/sites-enabled",
 		ApacheSitesAvail:    "/etc/apache2/sites-available",
 		ApacheSitesEnabled:  "/etc/apache2/sites-enabled",
+		CaddySitesAvailable: "/etc/caddy/sites-available",
+		CaddySitesEnabled:   "/etc/caddy/sites-enabled",
 		PhpFpmBaseDir:       "/etc/php",
 		PhpSocketBaseDir:    "/var/lib",
 		AcmeWebroot:         "/usr/local/rivocp/interface/acme",
@@ -108,6 +112,20 @@ func (h *WebHandler) Handle(ctx context.Context, job datalog.Job, reloads *Reloa
 		"php_socket":        spec.PHPSocket,
 		"nginx_directives":  spec.NginxDirectives,
 		"apache_directives": spec.ApacheDirectives,
+		"caddy_directives":  spec.CaddyDirectives,
+	}
+
+	if spec.ServerMode == "caddy" {
+		raw := RenderCaddyVhost(spec)
+		if h.Templates != nil {
+			if custom, ok, err := h.Templates.RenderFile("caddy_vhost.conf.master", tmplVars); err == nil && ok {
+				raw = custom
+			}
+		}
+		if err := h.writeVhost(h.CaddySitesAvailable, h.CaddySitesEnabled, "100-"+spec.Domain+".caddy", raw, spec.Active); err != nil {
+			return "", err
+		}
+		reloads.Schedule("caddy")
 	}
 
 	if spec.ServerMode == "nginx" || spec.ServerMode == "hybrid" {
@@ -170,7 +188,7 @@ func (h *WebHandler) parseSpec(job datalog.Job) (WebSiteSpec, error) {
 	}
 
 	mode := strings.ToLower(strField(src, "web_server_mode", h.DefaultServerMode))
-	if mode != "nginx" && mode != "apache2" && mode != "hybrid" {
+	if mode != "nginx" && mode != "apache2" && mode != "hybrid" && mode != "caddy" {
 		mode = h.DefaultServerMode
 	}
 
@@ -238,6 +256,7 @@ func (h *WebHandler) parseSpec(job datalog.Job) (WebSiteSpec, error) {
 		RedirectPath:     strField(src, "redirect_path", ""),
 		NginxDirectives:  strField(src, "nginx_directives", ""),
 		ApacheDirectives: strField(src, "apache_directives", ""),
+		CaddyDirectives:  strField(src, "caddy_directives", ""),
 		BackendHost:      h.DefaultBackendHost,
 		BackendPort:      h.DefaultBackendPort,
 		AcmeWebroot:      h.AcmeWebroot,
@@ -400,6 +419,7 @@ func (h *WebHandler) writeVhost(availDir, enabledDir, filename, content string, 
 
 func (h *WebHandler) deleteSite(ctx context.Context, s WebSiteSpec, reloads *ReloadQueue) (string, error) {
 	vhostName := "100-" + s.Domain + ".vhost"
+	caddyName := "100-" + s.Domain + ".caddy"
 	poolFile := filepath.Join(h.PhpFpmBaseDir, s.PHPVersion, "fpm", "pool.d", s.SystemUser+".conf")
 
 	if !h.dryRun {
@@ -407,6 +427,8 @@ func (h *WebHandler) deleteSite(ctx context.Context, s WebSiteSpec, reloads *Rel
 		_ = os.Remove(filepath.Join(h.NginxSitesAvailable, vhostName))
 		_ = os.Remove(filepath.Join(h.ApacheSitesEnabled, vhostName))
 		_ = os.Remove(filepath.Join(h.ApacheSitesAvail, vhostName))
+		_ = os.Remove(filepath.Join(h.CaddySitesEnabled, caddyName))
+		_ = os.Remove(filepath.Join(h.CaddySitesAvailable, caddyName))
 		_ = os.Remove(poolFile)
 	}
 
@@ -416,8 +438,12 @@ func (h *WebHandler) deleteSite(ctx context.Context, s WebSiteSpec, reloads *Rel
 	}
 	_, _ = h.runner.Run(ctx, "userdel", s.SystemUser)
 
-	reloads.Schedule("nginx")
-	reloads.Schedule("apache2")
+	if s.ServerMode == "caddy" {
+		reloads.Schedule("caddy")
+	} else {
+		reloads.Schedule("nginx")
+		reloads.Schedule("apache2")
+	}
 	reloads.Schedule(fmt.Sprintf("php%s-fpm", s.PHPVersion))
 	return fmt.Sprintf("deleted site %s, vhosts, php-fpm pool, and document root", s.Domain), nil
 }

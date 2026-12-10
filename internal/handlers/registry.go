@@ -57,6 +57,13 @@ func (q *ReloadQueue) Flush(ctx context.Context, runner *execsafe.Runner, logger
 			if _, err := runner.Run(ctx, "systemctl", "reload", "apache2"); err != nil {
 				return err
 			}
+		case "caddy":
+			if _, err := runner.Run(ctx, "caddy", "validate", "--config", "/etc/caddy/Caddyfile"); err != nil {
+				return fmt.Errorf("caddy config validation failed: %w", err)
+			}
+			if _, err := runner.Run(ctx, "systemctl", "reload", "caddy"); err != nil {
+				return err
+			}
 		case "bind9":
 			if _, err := runner.Run(ctx, "rndc", "reload"); err != nil {
 				return err

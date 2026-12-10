@@ -12,7 +12,7 @@ type WebSiteSpec struct {
 	Subdomain        string // "www", "*", "none"
 	AliasDomains     []string
 	Active           bool
-	ServerMode       string // "hybrid", "nginx", "apache2"
+	ServerMode       string // "hybrid", "nginx", "apache2", "caddy"
 	DocumentRoot     string
 	SystemUser       string
 	SystemGroup      string
@@ -36,6 +36,7 @@ type WebSiteSpec struct {
 	RedirectPath     string
 	NginxDirectives  string
 	ApacheDirectives string
+	CaddyDirectives  string
 	BackendHost      string
 	BackendPort      int
 	AcmeWebroot      string
@@ -332,5 +333,86 @@ func RenderPhpFpmPool(s WebSiteSpec) string {
 		}
 	}
 
+	return b.String()
+}
+
+// RenderCaddyVhost renders a complete Caddyfile site block with native Auto-HTTPS,
+// HTTP/3 QUIC, Zstd/Gzip compression, PHP-FPM FastCGI, dotfile protection, and security headers.
+func RenderCaddyVhost(s WebSiteSpec) string {
+	var b strings.Builder
+	names := s.ServerNames()
+	webRoot := s.DocumentRoot + "/web"
+	logDir := s.DocumentRoot + "/log"
+
+	siteLabels := make([]string, 0, len(names))
+	for _, n := range names {
+		if !s.SSL {
+			siteLabels = append(siteLabels, "http://"+n)
+		} else {
+			siteLabels = append(siteLabels, n)
+		}
+	}
+
+	fmt.Fprintf(&b, "# Managed by RivoCP Go Agent (rivocpd) — %s (mode: caddy)\n", s.Domain)
+	fmt.Fprintf(&b, "%s {\n", strings.Join(siteLabels, ", "))
+	fmt.Fprintf(&b, "\troot * %s\n", webRoot)
+	b.WriteString("\tencode zstd gzip\n\n")
+
+	// TLS: automatic HTTPS by default; use custom certificate files when provided without Let's Encrypt
+	if s.SSL && !s.SSLLetsEncrypt && s.SSLCertFile != "" && s.SSLKeyFile != "" && strings.TrimSpace(s.SSLCertPEM) != "" {
+		fmt.Fprintf(&b, "\ttls %s %s\n\n", s.SSLCertFile, s.SSLKeyFile)
+	}
+
+	// Access logging
+	b.WriteString("\tlog {\n")
+	fmt.Fprintf(&b, "\t\toutput file %s/access.log\n", logDir)
+	b.WriteString("\t}\n\n")
+
+	// Security headers
+	b.WriteString("\theader {\n")
+	if s.SSL && s.SSLHSTS {
+		b.WriteString("\t\tStrict-Transport-Security \"max-age=31536000; includeSubDomains\"\n")
+	}
+	b.WriteString("\t\tX-Content-Type-Options \"nosniff\"\n")
+	b.WriteString("\t\tX-Frame-Options \"SAMEORIGIN\"\n")
+	b.WriteString("\t\tReferrer-Policy \"strict-origin-when-cross-origin\"\n")
+	b.WriteString("\t\t-Server\n")
+	b.WriteString("\t}\n\n")
+
+	// Block hidden dotfiles (.git, .env, .htaccess) except .well-known
+	b.WriteString("\t@dotfiles path_regexp ^/\\.(?!well-known)\n")
+	b.WriteString("\trespond @dotfiles 403\n\n")
+
+	// Redirect / reverse proxy rules or PHP-FPM + static file server
+	handled := false
+	if s.RedirectType != "" && s.RedirectPath != "" {
+		switch strings.ToUpper(s.RedirectType) {
+		case "R=301":
+			fmt.Fprintf(&b, "\tredir %s{uri} permanent\n", s.RedirectPath)
+			handled = true
+		case "R":
+			fmt.Fprintf(&b, "\tredir %s{uri} temporary\n", s.RedirectPath)
+			handled = true
+		case "PROXY":
+			fmt.Fprintf(&b, "\treverse_proxy %s\n", s.RedirectPath)
+			handled = true
+		}
+	}
+
+	if !handled {
+		if s.PHPMode == "php-fpm" && s.PHPSocket != "" {
+			fmt.Fprintf(&b, "\tphp_fastcgi unix/%s\n", s.PHPSocket)
+		}
+		b.WriteString("\tfile_server\n")
+	}
+
+	if strings.TrimSpace(s.CaddyDirectives) != "" {
+		b.WriteString("\n\t# Custom Caddy Directives\n")
+		for _, line := range strings.Split(strings.TrimSpace(s.CaddyDirectives), "\n") {
+			b.WriteString("\t" + strings.TrimSpace(line) + "\n")
+		}
+	}
+
+	b.WriteString("}\n")
 	return b.String()
 }

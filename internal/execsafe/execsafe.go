@@ -16,6 +16,7 @@ import (
 var DefaultAllowlist = map[string]bool{
 	"systemctl":       true,
 	"nginx":           true,
+	"caddy":           true,
 	"apache2ctl":      true,
 	"httpd":           true,
 	"a2ensite":        true,

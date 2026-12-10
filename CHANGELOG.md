@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- **Caddy Webserver Provisioning & Setup Handler (`internal/handlers/{web,web_templates,registry,enterprise_ops}.go`, `internal/execsafe/execsafe.go`):** Added allowlisted `caddy` binary execution, `caddy validate --config /etc/caddy/Caddyfile` pre-reload check in `ReloadQueue`, `RenderCaddyVhost()` (Auto-HTTPS, custom PEM TLS, HTTP/3 QUIC, Zstd/Gzip, PHP-FPM FastCGI, dotfile blocking, redirects, reverse proxy, security headers, custom `caddy_directives`), `web_server_mode=caddy` provisioning/cleanup in `WebHandler`, and native `rivo_caddy_setup` installer/configurator for APT (Cloudsmith) & DNF (COPR `@caddy/caddy`).
 - **Official `nginx.org` Repository Handler (`internal/handlers/enterprise_ops.go`):** Added native `rivo_nginx_repo` handler configuring the official `nginx.org` GPG key, APT `sources.list.d/nginx.list` + `99nginx` pinning (`Pin-Priority: 900`), installing/upgrading official `nginx`, ensuring `/etc/nginx/sites-enabled/*` & `user www-data;`, and reloading after `nginx -t`.
 
 ## [0.0.1] - 2026-12-08
