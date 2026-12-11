@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Changed
+- **Versioned Database Engine Installer (`internal/handlers/database_ops.go`):** Added validated version selection support (`version` payload field, e.g. `postgresql-18`/`17`/`16`/`15`, Redis `8.0`/`7.4`, Valkey `8.1`/`8.0`, MongoDB `8.0`/`7.0`) to `db_engine_install`.
 - **Licensing (`LICENSE`, `README.md`):** Switched `RivoCP/agent` (`rivocpd`) to **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** under `RivoCP Project`.
 
 ### Fixed

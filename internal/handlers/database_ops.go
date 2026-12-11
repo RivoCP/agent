@@ -23,6 +23,10 @@ var (
 		"dragonfly":  {"dragonfly"},
 		"mongodb":    {"mongodb-org"},
 	}
+	allowedPostgreSQLVersions = map[string]bool{
+		"18": true, "17": true, "16": true, "15": true, "distro": true, "": true,
+	}
+	allowedEngineVersionRe = regexp.MustCompile(`^(distro|latest|\d{1,2}(\.\d{1,2})?)$`)
 	allowedMariaDBBranches = map[string]bool{
 		"13.0": true, "12.3": true, "12.2": true, "12.1": true,
 		"12.0": true, "11.8": true, "11.4": true, "10.11": true,
@@ -80,18 +84,32 @@ func (h *DatabaseOpsHandler) handleServerOperation(ctx context.Context, job data
 	switch opType {
 	case "db_engine_install":
 		engine := strings.ToLower(strField(payload, "engine", ""))
+		version := strings.ToLower(strings.TrimSpace(strField(payload, "version", "")))
 		pkgs, ok := allowedDBEngines[engine]
 		if !ok {
 			return "", fmt.Errorf("disallowed database engine: %q", engine)
 		}
+		if version != "" && !allowedEngineVersionRe.MatchString(version) {
+			return "", fmt.Errorf("disallowed database version %q for %s", version, engine)
+		}
+		installPkgs := append([]string{}, pkgs...)
+		if engine == "postgresql" && version != "" && version != "distro" {
+			if !allowedPostgreSQLVersions[version] {
+				return "", fmt.Errorf("disallowed PostgreSQL version: %q", version)
+			}
+			installPkgs = []string{"postgresql-" + version, "postgresql-contrib"}
+		}
 		if _, err := h.runner.Run(ctx, "apt-get", "update", "-qq"); err != nil {
 			return "", err
 		}
-		args := append([]string{"install", "-y", "-qq"}, pkgs...)
+		args := append([]string{"install", "-y", "-qq"}, installPkgs...)
 		if _, err := h.runner.Run(ctx, "apt-get", args...); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("installed database engine %s (%s)", engine, strings.Join(pkgs, ", ")), nil
+		if version != "" && version != "distro" && version != "latest" {
+			return fmt.Sprintf("installed database engine %s %s (%s)", engine, version, strings.Join(installPkgs, ", ")), nil
+		}
+		return fmt.Sprintf("installed database engine %s (%s)", engine, strings.Join(installPkgs, ", ")), nil
 
 	case "mariadb_switch_version":
 		branch := strings.TrimSpace(strField(payload, "version", strField(payload, "branch", "")))
