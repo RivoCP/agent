@@ -50,7 +50,7 @@ func main() {
 		return
 	}
 
-	go terminal.Start(ctx, "127.0.0.1:8091", "/etc/rivocpd/terminal.secret", logger)
+	go terminal.Start(ctx, "127.0.0.1:8095", "/etc/rivocpd/terminal.secret", logger)
 
 	if err := w.Run(ctx); err != nil {
 		logger.Error("rivocpd exited with error", "error", err)

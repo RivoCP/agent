@@ -54,7 +54,7 @@ type Server struct {
 // Start runs the loopback-only WebSocket PTY server until ctx is canceled.
 func Start(ctx context.Context, listenAddr, secretPath string, logger *slog.Logger) {
 	if listenAddr == "" {
-		listenAddr = "127.0.0.1:8091"
+		listenAddr = "127.0.0.1:8095"
 	}
 	if secretPath == "" {
 		secretPath = "/etc/rivocpd/terminal.secret"
