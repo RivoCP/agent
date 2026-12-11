@@ -9,7 +9,7 @@
   [![Security Scanning](https://github.com/RivoCP/agent/actions/workflows/security.yml/badge.svg)](https://github.com/RivoCP/agent/actions/workflows/security.yml)
   [![Release](https://github.com/RivoCP/agent/actions/workflows/release.yml/badge.svg)](https://github.com/RivoCP/agent/actions/workflows/release.yml)
   [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/RivoCP/agent/badge)](https://scorecard.dev/viewer/?uri=github.com/RivoCP/agent)
-  [![License](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
+  [![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
   [![Support](https://img.shields.io/badge/Support-donate.goover.dev-ff69b4?logo=ko-fi&logoColor=white)](https://donate.goover.dev)
 </div>
 

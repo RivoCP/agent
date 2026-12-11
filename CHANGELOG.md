@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Licensing (`LICENSE`, `README.md`):** Switched `RivoCP/agent` (`rivocpd`) to **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** under `RivoCP Project`.
+
 ### Fixed
 - **Template Engine `<tmpl_var>` Syntax Bug & Full `conf-custom` Variable Parity (`internal/templates/engine.go`, `internal/handlers/web.go`):** Fixed `tmplVarRe` in `internal/templates/engine.go` to match both `<tmpl_var name='...'>` (used by all `server/conf/*.master` templates) and `{tmpl_var name='...'}`, and added all missing master template variables (`ssl_crt_file`, `ssl_key_file`, `fpm_socket`, `alias`, `server_names`, `ip_address`, `http_port`, `https_port`, `ipv6_wildcard`, `nginx_full_version`, `system_user`, `system_group`, `acme_webroot`, `ssl_hsts`, `rewrite_to_https`) to `WebHandler`.
 
