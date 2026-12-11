@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Web Cache Purge, 1-Click Webmail Switch/Addon Installer & Enterprise Mail Suite Handlers (`internal/handlers/web_mail_suite.go`, `web_mail_suite_test.go`, `database_ops.go`, `registry.go`):** Added native handlers for `web_cache_purge`, `webmail_switch` (`snappymail`/`roundcube`/`sogo`), `webmail_addon`, `mail_quarantine_release`/`delete`, `rivo_mail_app_passwords`, `rivo_mail_temp_aliases`, and `rivo_mail_sync_jobs`.
+
 ## [0.0.3] - 2026-12-11
 
 ### Changed

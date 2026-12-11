@@ -149,6 +149,18 @@ func (h *DatabaseOpsHandler) handleServerOperation(ctx context.Context, job data
 		}
 		return fmt.Sprintf("removed DB admin app %s", appSlug), nil
 
+	case "web_cache_purge":
+		return h.handleWebCachePurge(src, payload)
+
+	case "webmail_switch":
+		return h.handleWebmailSwitch(ctx, src, payload, reloads)
+
+	case "webmail_addon":
+		return h.handleWebmailAddon(ctx, src, payload, reloads)
+
+	case "mail_quarantine_release", "mail_quarantine_delete":
+		return h.handleMailQuarantineOp(ctx, opType, src, payload)
+
 	default:
 		return fmt.Sprintf("acknowledged server operation %q", opType), nil
 	}
