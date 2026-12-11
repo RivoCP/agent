@@ -10,7 +10,7 @@ import (
 )
 
 func TestWebCachePurgeAndTraversalGuard(t *testing.T) {
-	h := NewDatabaseOpsHandler(execsafe.New(true), true)
+	h := NewDatabaseOpsHandler(execsafe.NewRunner(true), true)
 	reloads := NewReloadQueue()
 
 	msg, err := h.Handle(context.Background(), datalog.Job{
@@ -35,7 +35,7 @@ func TestWebCachePurgeAndTraversalGuard(t *testing.T) {
 }
 
 func TestWebmailSwitchAndAddonValidation(t *testing.T) {
-	h := NewDatabaseOpsHandler(execsafe.New(true), true)
+	h := NewDatabaseOpsHandler(execsafe.NewRunner(true), true)
 	reloads := NewReloadQueue()
 
 	for _, client := range []string{"snappymail", "roundcube", "sogo"} {
@@ -78,7 +78,7 @@ func TestWebmailSwitchAndAddonValidation(t *testing.T) {
 }
 
 func TestMailSuiteHandler(t *testing.T) {
-	h := NewWebMailSuiteHandler(execsafe.New(true), true)
+	h := NewWebMailSuiteHandler(execsafe.NewRunner(true), true)
 	reloads := NewReloadQueue()
 
 	if _, err := h.Handle(context.Background(), datalog.Job{
