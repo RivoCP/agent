@@ -70,6 +70,7 @@ var DefaultAllowlist = map[string]bool{
 	"postqueue":       true,
 	"fail2ban-client": true,
 	"tar":             true,
+	"rsync":           true,
 	"df":              true,
 	"repquota":        true,
 	"apt-get":         true,

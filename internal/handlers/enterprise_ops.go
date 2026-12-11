@@ -63,6 +63,9 @@ func (h *EnterpriseOpsHandler) Tables() []string {
 		"rivo_system_ops",
 		"rivo_background_workers",
 		"rivo_python_apps",
+		"rivo_staging_clones",
+		"rivo_backup_schedules",
+		"rivo_backup_restore",
 	}
 }
 
@@ -104,6 +107,12 @@ func (h *EnterpriseOpsHandler) Handle(ctx context.Context, job datalog.Job, relo
 		return h.handleBackgroundWorker(ctx, job)
 	case "rivo_python_apps":
 		return h.handlePythonApp(ctx, job, reloads)
+	case "rivo_staging_clones":
+		return h.handleStagingClone(ctx, job, reloads)
+	case "rivo_backup_schedules":
+		return h.handleBackupSchedule(ctx, job)
+	case "rivo_backup_restore":
+		return h.handleBackupRestore(ctx, job)
 	default:
 		return "skipped", nil
 	}
