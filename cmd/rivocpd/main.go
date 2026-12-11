@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/RivoCP/agent/internal/config"
+	"github.com/RivoCP/agent/internal/terminal"
 	"github.com/RivoCP/agent/internal/worker"
 )
 
@@ -48,6 +49,8 @@ func main() {
 		}
 		return
 	}
+
+	go terminal.Start(ctx, "127.0.0.1:8091", "/etc/rivocpd/terminal.secret", logger)
 
 	if err := w.Run(ctx); err != nil {
 		logger.Error("rivocpd exited with error", "error", err)
