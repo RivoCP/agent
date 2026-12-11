@@ -220,7 +220,60 @@ func (h *EnterpriseOpsHandler) handleDockerHost(ctx context.Context, job datalog
 			return "", err
 		}
 		_, _ = h.runner.Run(ctx, "systemctl", "enable", "--now", "docker")
+		_, _ = h.runner.Run(ctx, "usermod", "-aG", "docker", "rivocp")
 		return "docker engine installed and started", nil
+	case "docker_start":
+		if h.dryRun {
+			return "dry-run: systemctl enable --now docker", nil
+		}
+		if _, err := h.runner.Run(ctx, "systemctl", "enable", "--now", "docker"); err != nil {
+			return "", err
+		}
+		return "docker engine started", nil
+	case "docker_restart":
+		if h.dryRun {
+			return "dry-run: systemctl restart docker", nil
+		}
+		if _, err := h.runner.Run(ctx, "systemctl", "restart", "docker"); err != nil {
+			return "", err
+		}
+		return "docker engine restarted", nil
+	case "docker_fix_socket":
+		if h.dryRun {
+			return "dry-run: usermod -aG docker rivocp", nil
+		}
+		if _, err := h.runner.Run(ctx, "usermod", "-aG", "docker", "rivocp"); err != nil {
+			return "", err
+		}
+		for _, unit := range []string{"php8.5-fpm", "php8.4-fpm", "php8.3-fpm", "php8.2-fpm"} {
+			_, _ = h.runner.Run(ctx, "systemctl", "restart", unit)
+		}
+		return "added rivocp user to docker group and refreshed php-fpm", nil
+	case "docker_container_start", "docker_container_stop", "docker_container_restart":
+		target := strings.TrimSpace(strField(job.New, "target", ""))
+		if !reServiceName.MatchString(target) || strings.HasPrefix(target, "-") {
+			return "", fmt.Errorf("docker_host: invalid container target %q", target)
+		}
+		sub := strings.TrimPrefix(op, "docker_container_")
+		if h.dryRun {
+			return fmt.Sprintf("dry-run: docker %s %s", sub, target), nil
+		}
+		if _, err := h.runner.Run(ctx, "docker", sub, target); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("docker %s %s completed", sub, target), nil
+	case "docker_image_rm":
+		target := strings.TrimSpace(strField(job.New, "target", ""))
+		if !reServiceName.MatchString(target) || strings.HasPrefix(target, "-") {
+			return "", fmt.Errorf("docker_host: invalid image target %q", target)
+		}
+		if h.dryRun {
+			return fmt.Sprintf("dry-run: docker rmi %s", target), nil
+		}
+		if _, err := h.runner.Run(ctx, "docker", "rmi", target); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("removed docker image %s", target), nil
 	default:
 		return fmt.Sprintf("unknown docker_host op %q", op), nil
 	}
