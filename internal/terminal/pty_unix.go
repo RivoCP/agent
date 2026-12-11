@@ -51,9 +51,17 @@ func runPTYSession(conn *websocket.Conn, claims *TokenClaims) error {
 		_ = cmd.Wait()
 	}()
 
-	// If website scope, immediately cd into the domain's web dir cleanly
-	if claims.Scope == "website" && claims.Cwd != "" {
-		_, _ = ptmx.Write([]byte(fmt.Sprintf("cd %q && clear\n", claims.Cwd)))
+	// Configure colored prompt, dircolors, and ls/grep color aliases (leading space avoids bash history)
+	colorSetup := ` eval "$(dircolors -b 2>/dev/null)"; alias ls='ls --color=auto' ll='ls -la --color=auto' grep='grep --color=auto' diff='diff --color=auto'`
+	if claims.Scope == "website" {
+		initCmd := colorSetup + `; export PS1='\[\e[1;32m\]\u@\h\[\e[0m\]:\[\e[1;36m\]\w\[\e[0m\]\$ '`
+		if claims.Cwd != "" {
+			initCmd += fmt.Sprintf(`; cd %q`, claims.Cwd)
+		}
+		_, _ = ptmx.Write([]byte(initCmd + " && clear\n"))
+	} else {
+		initCmd := colorSetup + `; export PS1='\[\e[1;31m\]\u@\h\[\e[0m\]:\[\e[1;36m\]\w\[\e[0m\]\# '`
+		_, _ = ptmx.Write([]byte(initCmd + " && clear\n"))
 	}
 
 	done := make(chan struct{})
