@@ -59,6 +59,10 @@ func (h *EnterpriseOpsHandler) Tables() []string {
 		"rivo_app_installations",
 		"rivo_mail_ratelimit",
 		"rivo_migration_jobs",
+		"rivo_php_ops",
+		"rivo_system_ops",
+		"rivo_background_workers",
+		"rivo_python_apps",
 	}
 }
 
@@ -92,6 +96,14 @@ func (h *EnterpriseOpsHandler) Handle(ctx context.Context, job datalog.Job, relo
 		return h.handleMailRatelimit(ctx, job, reloads)
 	case "rivo_migration_jobs":
 		return h.handleMigrationJob(ctx, job)
+	case "rivo_php_ops":
+		return h.handlePhpOps(ctx, job, reloads)
+	case "rivo_system_ops":
+		return h.handleSystemOps(ctx, job)
+	case "rivo_background_workers":
+		return h.handleBackgroundWorker(ctx, job)
+	case "rivo_python_apps":
+		return h.handlePythonApp(ctx, job, reloads)
 	default:
 		return "skipped", nil
 	}

@@ -87,6 +87,8 @@ var DefaultAllowlist = map[string]bool{
 	"testssl.sh":      true,
 	"rivocp-update":   true,
 	"php":             true,
+	"python3":         true,
+	"sshd":            true,
 	"git":             true,
 	"fnm":             true,
 	"npm":             true,
