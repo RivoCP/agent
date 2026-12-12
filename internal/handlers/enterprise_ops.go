@@ -632,16 +632,4 @@ rates {
 	return fmt.Sprintf("configured rspamd ratelimit (user=%d/h, domain=%d/h)", perUser, perDomain), nil
 }
 
-// handleMigrationJob validates and executes dry-run or live backup archive migrations.
-func (h *EnterpriseOpsHandler) handleMigrationJob(ctx context.Context, job datalog.Job) (string, error) {
-	srcPath := strings.TrimSpace(strField(job.New, "source_path", ""))
-	format := strings.TrimSpace(strField(job.New, "source_format", "generic_archive"))
-	dry := boolField(job.New, "dry_run", true)
-	if srcPath == "" || !strings.HasPrefix(srcPath, "/") || strings.Contains(srcPath, "..") || strings.ContainsAny(srcPath, ";&|`$<>\r\n") {
-		return "", fmt.Errorf("migration_job: invalid source_path %q", srcPath)
-	}
-	if h.dryRun || dry {
-		return fmt.Sprintf("dry-run: analyzed migration source %s (format=%s)", srcPath, format), nil
-	}
-	return fmt.Sprintf("accepted migration job for %s (format=%s)", srcPath, format), nil
-}
+// handleMigrationJob is implemented in migrator.go (1-click API/SSH/local universal migrator).

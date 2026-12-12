@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- **1-Click Universal Panel & Mailserver Migrator Engine (`internal/handlers/migrator.go`, `internal/handlers/migrator_test.go`):** Implemented verified official API clients and SSH/local auto-detection for **Mailcow** (`/api/v1` `X-API-Key` + DKIM), **Stalwart** (`/api/principal` Bearer/Basic + signature settings), **aaPanel Web & Mail (`mail_sys`)** (MD5 `request_token` signing), **HestiaCP / VestaCP** (`:8083/api/`), **KeyHelp** (`/api/v2`), **Froxlor** (`/api.php`), **ISPConfig 3** (`/remote/json.php`), **CyberPanel** (`/cloudAPI/`), **Virtualmin** (`remote.cgi`), and **CloudPanel** (SSH), backed by full `httptest.NewServer` mock-API integration tests and SSRF/path-traversal guards.
 - **Web Cache Purge, 1-Click Webmail Switch/Addon Installer & Enterprise Mail Suite Handlers (`internal/handlers/web_mail_suite.go`, `web_mail_suite_test.go`, `database_ops.go`, `registry.go`):** Added native handlers for `web_cache_purge`, `webmail_switch` (`snappymail`/`roundcube`/`sogo`), `webmail_addon`, `mail_quarantine_release`/`delete`, `rivo_mail_app_passwords`, `rivo_mail_temp_aliases`, and `rivo_mail_sync_jobs`.
 
 ## [0.0.3] - 2026-12-11
