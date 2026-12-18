@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -339,5 +341,62 @@ func TestMigratorAutoDetectAndSecurityGuards(t *testing.T) {
 	}, reloads)
 	if err != nil || !strings.Contains(out, "dry-run: 1-click SSH migration validated") {
 		t.Fatalf("expected SSH dry-run to pass, got err=%v out=%q", err, out)
+	}
+}
+
+func TestRestoreAaPanelMailBackupArchiveEndToEnd(t *testing.T) {
+	tmp := t.TempDir()
+	archivePath := filepath.Join(tmp, "aapanel-mail-export.tar.gz")
+
+	// Build a realistic aaPanel mail export .tar.gz with direct cur/new/tmp layout + DKIM key
+	f, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gzw := gzip.NewWriter(f)
+	tw := tar.NewWriter(gzw)
+
+	files := map[string]string{
+		"manifest.json":                          `{"domains":[{"domain":"example.org"}],"mailboxes":[{"email":"alice@example.org"}]}`,
+		"vmail/example.org/alice/cur/1700.eml":   "Subject: Hello from aaPanel\r\n\r\nBody",
+		"vmail/example.org/alice/.Sent/cur/s1":   "Subject: Sent mail\r\n\r\nSent",
+		"dkim/example.org.default.key":           "-----BEGIN RSA PRIVATE KEY-----\nTEST\n-----END RSA PRIVATE KEY-----\n",
+	}
+	for name, content := range files {
+		hdr := &tar.Header{Name: name, Mode: 0o600, Size: int64(len(content))}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = tw.Close()
+	_ = gzw.Close()
+	_ = f.Close()
+
+	vmailDest := filepath.Join(tmp, "vmail_dest")
+	dkimDest := filepath.Join(tmp, "dkim_dest")
+
+	res, err := restoreAaPanelMailBackup(context.Background(), execsafe.NewRunner(true), archivePath, vmailDest, dkimDest, true, false)
+	if err != nil {
+		t.Fatalf("restoreAaPanelMailBackup failed: %v", err)
+	}
+	if res.MailboxesRestored != 1 || res.FilesCopied != 2 || res.DKIMKeysRestored != 1 {
+		t.Fatalf("unexpected restore counts: %+v", res)
+	}
+
+	// Verify aaPanel direct cur/ was normalized into RivoCP's Maildir/cur/
+	msg, err := os.ReadFile(filepath.Join(vmailDest, "example.org", "alice", "Maildir", "cur", "1700.eml"))
+	if err != nil || !strings.Contains(string(msg), "Hello from aaPanel") {
+		t.Fatalf("expected restored message in Maildir/cur, err=%v got=%q", err, string(msg))
+	}
+	sent, err := os.ReadFile(filepath.Join(vmailDest, "example.org", "alice", "Maildir", ".Sent", "cur", "s1"))
+	if err != nil || !strings.Contains(string(sent), "Sent mail") {
+		t.Fatalf("expected restored sent message in Maildir/.Sent/cur, err=%v", err)
+	}
+	dkim, err := os.ReadFile(filepath.Join(dkimDest, "example.org.default.key"))
+	if err != nil || !strings.Contains(string(dkim), "RSA PRIVATE KEY") {
+		t.Fatalf("expected restored DKIM key, err=%v", err)
 	}
 }

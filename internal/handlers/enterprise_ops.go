@@ -98,7 +98,7 @@ func (h *EnterpriseOpsHandler) Handle(ctx context.Context, job datalog.Job, relo
 	case "rivo_mail_ratelimit":
 		return h.handleMailRatelimit(ctx, job, reloads)
 	case "rivo_migration_jobs":
-		return h.handleMigrationJob(ctx, job)
+		return h.handleMigrationJob(ctx, job, reloads)
 	case "rivo_php_ops":
 		return h.handlePhpOps(ctx, job, reloads)
 	case "rivo_system_ops":

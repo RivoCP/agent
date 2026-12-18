@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/md5"
 	"crypto/tls"
@@ -19,6 +21,7 @@ import (
 	"time"
 
 	"github.com/RivoCP/agent/internal/datalog"
+	"github.com/RivoCP/agent/internal/execsafe"
 )
 
 // MigrationInventory holds the normalized resources discovered from any source panel or mail server.
@@ -152,7 +155,7 @@ func isSafeMigrationURL(raw string) bool {
 
 // handleMigrationJob validates and executes 1-click migrations across all open-source panels,
 // aaPanel (Web & Mail), Mailcow, and Stalwart via their official APIs or SSH/local filesystem.
-func (h *EnterpriseOpsHandler) handleMigrationJob(ctx context.Context, job datalog.Job) (string, error) {
+func (h *EnterpriseOpsHandler) handleMigrationJob(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
 	cfg, err := parseMigrationConfig(job, h.dryRun)
 	if err != nil {
 		return "", err
@@ -180,6 +183,26 @@ func (h *EnterpriseOpsHandler) handleMigrationJob(ctx context.Context, job datal
 			return "", err
 		}
 	default: // local_path
+		if (cfg.Format == "aapanel_mail_backup" || cfg.Format == "aapanel") && cfg.ImportMail {
+			res, rerr := restoreAaPanelMailBackup(ctx, h.runner, cfg.SourcePath, "/var/vmail", "/var/lib/rspamd/dkim", cfg.ImportSSLDKIM, cfg.DryRun)
+			if rerr != nil {
+				return "", fmt.Errorf("migration_job (aapanel_mail_backup): %w", rerr)
+			}
+			if !cfg.DryRun && reloads != nil {
+				reloads.Schedule("postfix")
+				reloads.Schedule("dovecot")
+				reloads.Schedule("rspamd")
+			}
+			modeTag := "completed"
+			if cfg.DryRun {
+				modeTag = "dry-run"
+			}
+			return fmt.Sprintf(
+				"%s: aapanel mail backup restore from %s (mailboxes=%d, files=%d, dkim=%d)",
+				modeTag, cfg.SourcePath, res.MailboxesRestored, res.FilesCopied, res.DKIMKeysRestored,
+			), nil
+		}
+
 		inv = mig.discoverLocalPath(cfg)
 		if cfg.DryRun {
 			return fmt.Sprintf(
@@ -867,4 +890,267 @@ func splitColonPair(s string) (string, string) {
 		return parts[0], parts[1]
 	}
 	return s, ""
+}
+
+// MailBackupRestoreResult summarizes a live or dry-run aaPanel mail backup restore.
+type MailBackupRestoreResult struct {
+	MailboxesRestored int
+	FilesCopied       int
+	DKIMKeysRestored  int
+}
+
+// restoreAaPanelMailBackup extracts an aaPanel mail export archive (.tar.gz) or reads an
+// extracted directory, normalizes aaPanel's Maildir layout into RivoCP's
+// <vmailPrefix>/<domain>/<user>/Maildir/, restores DKIM private keys to <dkimDir>,
+// and sets vmail:vmail ownership.
+func restoreAaPanelMailBackup(
+	ctx context.Context,
+	runner *execsafe.Runner,
+	sourcePath string,
+	vmailPrefix string,
+	dkimDir string,
+	importDKIM bool,
+	dryRun bool,
+) (*MailBackupRestoreResult, error) {
+	res := &MailBackupRestoreResult{}
+
+	info, err := os.Stat(sourcePath)
+	if err != nil {
+		if dryRun {
+			return res, nil
+		}
+		return nil, fmt.Errorf("source %q not accessible: %w", sourcePath, err)
+	}
+
+	workDir := sourcePath
+	if !info.IsDir() {
+		tmpDir, err := os.MkdirTemp("", "rivocp-aapanel-restore-*")
+		if err != nil {
+			return nil, fmt.Errorf("create temp dir: %w", err)
+		}
+		defer os.RemoveAll(tmpDir)
+		if err := extractTarGzSafe(sourcePath, tmpDir); err != nil {
+			return nil, fmt.Errorf("extract archive: %w", err)
+		}
+		workDir = tmpDir
+	}
+
+	// Determine vmail root inside extracted backup (either <workDir>/vmail or <workDir> directly)
+	vmailRoot := filepath.Join(workDir, "vmail")
+	if st, err := os.Stat(vmailRoot); err != nil || !st.IsDir() {
+		vmailRoot = workDir
+	}
+
+	domainEntries, err := os.ReadDir(vmailRoot)
+	if err != nil {
+		return nil, fmt.Errorf("read vmail root: %w", err)
+	}
+
+	cleanPrefix := filepath.Clean(vmailPrefix)
+	touchedDomains := map[string]bool{}
+
+	for _, domEnt := range domainEntries {
+		if !domEnt.IsDir() {
+			continue
+		}
+		domain := strings.ToLower(strings.TrimSpace(domEnt.Name()))
+		if domain == "" || !strings.Contains(domain, ".") || strings.Contains(domain, "..") {
+			continue
+		}
+
+		userEntries, err := os.ReadDir(filepath.Join(vmailRoot, domEnt.Name()))
+		if err != nil {
+			continue
+		}
+		for _, userEnt := range userEntries {
+			if !userEnt.IsDir() {
+				continue
+			}
+			localPart := strings.ToLower(strings.TrimSpace(userEnt.Name()))
+			if localPart == "" || strings.HasPrefix(localPart, ".") || strings.Contains(localPart, "..") {
+				continue
+			}
+
+			srcUserDir := filepath.Join(vmailRoot, domEnt.Name(), userEnt.Name())
+			// Detect whether aaPanel stored cur/new/tmp directly or under Maildir/
+			srcMaildir := srcUserDir
+			if st, err := os.Stat(filepath.Join(srcUserDir, "Maildir")); err == nil && st.IsDir() {
+				srcMaildir = filepath.Join(srcUserDir, "Maildir")
+			}
+
+			dstUserDir := filepath.Join(cleanPrefix, domain, localPart)
+			if !strings.HasPrefix(filepath.Clean(dstUserDir), cleanPrefix+string(filepath.Separator)) {
+				continue
+			}
+			dstMaildir := filepath.Join(dstUserDir, "Maildir")
+
+			copied, err := copyDirTree(srcMaildir, dstMaildir, dryRun)
+			if err != nil {
+				return nil, fmt.Errorf("restore mailbox %s@%s: %w", localPart, domain, err)
+			}
+			// Preserve top-level .sieve script if present alongside Maildir
+			if srcMaildir != srcUserDir {
+				sieveSrc := filepath.Join(srcUserDir, ".sieve")
+				if st, err := os.Stat(sieveSrc); err == nil && !st.IsDir() {
+					if !dryRun {
+						_ = copySingleFile(sieveSrc, filepath.Join(dstUserDir, ".sieve"), 0o600)
+					}
+					copied++
+				}
+			}
+
+			res.MailboxesRestored++
+			res.FilesCopied += copied
+			touchedDomains[domain] = true
+		}
+	}
+
+	// Restore DKIM private keys from <workDir>/dkim/*.key
+	if importDKIM {
+		dkimSrcDir := filepath.Join(workDir, "dkim")
+		if entries, err := os.ReadDir(dkimSrcDir); err == nil {
+			cleanDKIM := filepath.Clean(dkimDir)
+			if !dryRun {
+				_ = os.MkdirAll(cleanDKIM, 0o750)
+			}
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".key") || strings.Contains(e.Name(), "..") {
+					continue
+				}
+				dstKey := filepath.Join(cleanDKIM, e.Name())
+				if !dryRun {
+					if err := copySingleFile(filepath.Join(dkimSrcDir, e.Name()), dstKey, 0o600); err != nil {
+						return nil, fmt.Errorf("restore dkim key %s: %w", e.Name(), err)
+					}
+				}
+				res.DKIMKeysRestored++
+			}
+		}
+	}
+
+	// Fix vmail:vmail ownership on restored domain folders
+	if !dryRun && runner != nil {
+		for dom := range touchedDomains {
+			_, _ = runner.Run(ctx, "chown", "-R", "vmail:vmail", filepath.Join(cleanPrefix, dom))
+		}
+	}
+
+	return res, nil
+}
+
+func extractTarGzSafe(archivePath, destDir string) error {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	gzr, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gzr.Close()
+
+	tr := tar.NewReader(gzr)
+	cleanDest := filepath.Clean(destDir) + string(filepath.Separator)
+
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+
+		cleanName := filepath.Clean(hdr.Name)
+		if cleanName == "." || cleanName == string(filepath.Separator) {
+			continue
+		}
+		target := filepath.Join(destDir, cleanName)
+		if !strings.HasPrefix(filepath.Clean(target)+string(filepath.Separator), cleanDest) && filepath.Clean(target) != filepath.Clean(destDir) {
+			return fmt.Errorf("zip-slip blocked: %q", hdr.Name)
+		}
+
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o750); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+				return err
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(hdr.Mode)&0o777)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(out, io.LimitReader(tr, 512<<20))
+			closeErr := out.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+		}
+	}
+	return nil
+}
+
+func copyDirTree(src, dst string, dryRun bool) (int, error) {
+	count := 0
+	err := filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			if !dryRun {
+				return os.MkdirAll(dst, 0o700)
+			}
+			return nil
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			if !dryRun {
+				return os.MkdirAll(target, 0o700)
+			}
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		count++
+		if dryRun {
+			return nil
+		}
+		return copySingleFile(path, target, 0o600)
+	})
+	return count, err
+}
+
+func copySingleFile(src, dst string, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
 }
