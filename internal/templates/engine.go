@@ -51,6 +51,27 @@ func (e *Engine) ResolvePath(name string) (string, bool) {
 	return "", false
 }
 
+// RenderCustomFile loads a .master override strictly from ConfCustomDir (ignoring legacy stock ConfDir templates).
+func (e *Engine) RenderCustomFile(name string, vars map[string]any) (string, bool, error) {
+	if e.ConfCustomDir == "" {
+		return "", false, nil
+	}
+	cleanName := filepath.Base(strings.TrimSpace(name))
+	if cleanName == "" || cleanName == "." || cleanName == ".." {
+		return "", false, nil
+	}
+	candidate := filepath.Join(e.ConfCustomDir, cleanName)
+	info, err := os.Stat(candidate)
+	if err != nil || info.IsDir() {
+		return "", false, nil
+	}
+	raw, err := os.ReadFile(candidate)
+	if err != nil {
+		return "", true, fmt.Errorf("templates: read %s: %w", candidate, err)
+	}
+	return RenderString(string(raw), vars), true, nil
+}
+
 // RenderFile loads a .master template (preferring conf-custom) and evaluates tmpl_if & tmpl_var.
 func (e *Engine) RenderFile(name string, vars map[string]any) (string, bool, error) {
 	path, ok := e.ResolvePath(name)

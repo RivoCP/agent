@@ -151,7 +151,7 @@ func (h *WebHandler) Handle(ctx context.Context, job datalog.Job, reloads *Reloa
 	if spec.ServerMode == "caddy" {
 		raw := RenderCaddyVhost(spec)
 		if h.Templates != nil {
-			if custom, ok, err := h.Templates.RenderFile("caddy_vhost.conf.master", tmplVars); err == nil && ok {
+			if custom, ok, err := h.Templates.RenderCustomFile("caddy_vhost.conf.master", tmplVars); err == nil && ok {
 				raw = custom
 			}
 		}
@@ -164,7 +164,7 @@ func (h *WebHandler) Handle(ctx context.Context, job datalog.Job, reloads *Reloa
 	if spec.ServerMode == "nginx" || spec.ServerMode == "hybrid" {
 		raw := RenderNginxVhost(spec)
 		if h.Templates != nil {
-			if custom, ok, err := h.Templates.RenderFile("nginx_vhost.conf.master", tmplVars); err == nil && ok {
+			if custom, ok, err := h.Templates.RenderCustomFile("nginx_vhost.conf.master", tmplVars); err == nil && ok {
 				raw = custom
 			}
 		}
@@ -178,7 +178,7 @@ func (h *WebHandler) Handle(ctx context.Context, job datalog.Job, reloads *Reloa
 	if spec.ServerMode == "apache2" || spec.ServerMode == "hybrid" {
 		raw := RenderApacheVhost(spec)
 		if h.Templates != nil {
-			if custom, ok, err := h.Templates.RenderFile("vhost.conf.master", tmplVars); err == nil && ok {
+			if custom, ok, err := h.Templates.RenderCustomFile("vhost.conf.master", tmplVars); err == nil && ok {
 				raw = custom
 			}
 		}
