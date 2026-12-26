@@ -22,6 +22,7 @@ var DefaultAllowlist = map[string]bool{
 	"a2ensite":        true,
 	"a2dissite":       true,
 	"php-fpm":         true,
+	"php-fpm8.6":      true,
 	"php-fpm8.5":      true,
 	"php-fpm8.4":      true,
 	"php-fpm8.3":      true,

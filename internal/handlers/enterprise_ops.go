@@ -266,7 +266,7 @@ func (h *EnterpriseOpsHandler) handleDockerHost(ctx context.Context, job datalog
 		if _, err := h.runner.Run(ctx, "usermod", "-aG", "docker", "rivocp"); err != nil {
 			return "", err
 		}
-		for _, unit := range []string{"php8.5-fpm", "php8.4-fpm", "php8.3-fpm", "php8.2-fpm"} {
+		for _, unit := range []string{"php8.6-fpm", "php8.5-fpm", "php8.4-fpm", "php8.3-fpm", "php8.2-fpm"} {
 			_, _ = h.runner.Run(ctx, "systemctl", "restart", unit)
 		}
 		return "added rivocp user to docker group and refreshed php-fpm", nil

@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	allowedPHPVersions = map[string]bool{"8.1": true, "8.2": true, "8.3": true, "8.4": true, "8.5": true}
+	allowedPHPVersions = map[string]bool{"8.1": true, "8.2": true, "8.3": true, "8.4": true, "8.5": true, "8.6": true}
 	allowedPHPExts     = map[string]bool{
 		"imagick": true, "redis": true, "apcu": true, "intl": true, "gd": true,
 		"bcmath": true, "zip": true, "soap": true, "pgsql": true, "sqlite3": true,
