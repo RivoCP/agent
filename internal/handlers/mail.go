@@ -225,7 +225,7 @@ func RenderSieveScript(src map[string]any) string {
 }
 
 // handleMtaSts provisions RFC 8461 https://mta-sts.<domain>/.well-known/mta-sts.txt
-// along with an automatic ACME EC-256 certificate and hardened NGINX vhost.
+// along with an automatic ACME EC-384 certificate and hardened NGINX vhost.
 func (h *MailHandler) handleMtaSts(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
 	src := job.New
 	if job.Action == "d" && len(job.Old) > 0 {

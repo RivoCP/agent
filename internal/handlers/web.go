@@ -232,9 +232,9 @@ func (h *WebHandler) parseSpec(job datalog.Job) (WebSiteSpec, error) {
 		phpMode = "no"
 	}
 
-	phpVer := strField(src, "php_version", "8.4")
+	phpVer := strField(src, "php_version", "")
 	if !safePhpVerRe.MatchString(phpVer) {
-		phpVer = "8.4"
+		phpVer = detectDefaultPHPVersion()
 	}
 
 	pmMode := strings.ToLower(strField(src, "pm", "ondemand"))
@@ -400,6 +400,15 @@ func (h *WebHandler) provisionSSL(ctx context.Context, s *WebSiteSpec) error {
 		}
 	}
 	return nil
+}
+
+func detectDefaultPHPVersion() string {
+	for _, v := range []string{"8.6", "8.5", "8.4", "8.3"} {
+		if _, err := os.Stat("/usr/sbin/php-fpm" + v); err == nil {
+			return v
+		}
+	}
+	return "8.4"
 }
 
 func (h *WebHandler) syncPhpFpmPool(s WebSiteSpec, reloads *ReloadQueue) error {
