@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
+- **Nested `<tmpl_if>` / `op`/`value` / `<tmpl_loop>` Template Engine Parser (`internal/templates/engine.go`):** Replaced non-nested regex evaluation with an innermost-first stack evaluator supporting arbitrarily nested `<tmpl_if name='...' op='=='|'!='|'>'|'<'|'>='|'<=' value='...'>`, `<tmpl_else>`, and `<tmpl_loop>` directives so NGINX vhost `.master` templates never leak raw `<tmpl_if>` tags.
 - **ACME EC-384 + Explicit `--server letsencrypt` + Exit-Code-2 Handling (`internal/handlers/web.go`, `docker.go`, `mail.go`, `nodeapp.go`):** Upgraded `acme.sh --issue` to `--server letsencrypt --keylength ec-384` (preventing ZeroSSL default-CA registration failures and deprecated `ec-256` errors) and treated `acme.sh` exit status `2` ("domains not changed / already valid") as success so `--install-cert` always runs.
 
 ### Added

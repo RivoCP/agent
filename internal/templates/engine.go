@@ -5,13 +5,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 var (
 	// Support both <tmpl_var name='...'> (vlibTemplate / server/conf/*.master) and {tmpl_var name='...'}.
-	tmplVarRe = regexp.MustCompile(`[<\{]tmpl_var\s+name=['"]([^'"]+)['"]\s*/?[>\}]`)
-	tmplIfRe  = regexp.MustCompile(`(?s)<tmpl_if\s+name=['"]([^'"]+)['"]>(.*?)(?:<tmpl_else>(.*?))?</tmpl_if>`)
+	tmplVarRe      = regexp.MustCompile(`[<\{]tmpl_var\s+name=['"]([^'"]+)['"][^>\}]*[>\}]`)
+	tmplAttrRe     = regexp.MustCompile(`(\w+)\s*=\s*['"]([^'"]*)['"]`)
+	tmplIfOpenRe   = regexp.MustCompile(`<tmpl_if\s+([^>]+)>`)
+	tmplLoopOpenRe = regexp.MustCompile(`<tmpl_loop\s+([^>]+)>`)
 )
 
 // Engine resolves RivoCP .master templates with full conf-custom override precedence:
@@ -61,32 +64,17 @@ func (e *Engine) RenderFile(name string, vars map[string]any) (string, bool, err
 	return RenderString(string(raw), vars), true, nil
 }
 
-// RenderString evaluates RivoCP/vlibTemplate-compatible <tmpl_if> and {tmpl_var} directives.
+// RenderString evaluates RivoCP/vlibTemplate-compatible nested <tmpl_if>, <tmpl_loop>, and tmpl_var directives.
 func RenderString(tpl string, vars map[string]any) string {
 	out := tpl
-	// Iteratively evaluate nested <tmpl_if> blocks (up to 8 levels)
-	for i := 0; i < 8; i++ {
-		next := tmplIfRe.ReplaceAllStringFunc(out, func(match string) string {
-			sub := tmplIfRe.FindStringSubmatch(match)
-			if len(sub) < 3 {
-				return ""
-			}
-			key := sub[1]
-			if isTruthy(vars[key]) {
-				return sub[2]
-			}
-			if len(sub) >= 4 {
-				return sub[3]
-			}
-			return ""
-		})
-		if next == out {
-			break
-		}
-		out = next
-	}
 
-	// Substitute {tmpl_var name='...'}
+	// 1. Evaluate innermost <tmpl_loop> blocks first (expand []map[string]any or strip empty loops)
+	out = evalLoops(out, vars)
+
+	// 2. Evaluate innermost <tmpl_if ...>...</tmpl_if> blocks iteratively (supports arbitrary nesting + op/value + <tmpl_else>)
+	out = evalIfBlocks(out, vars)
+
+	// 3. Substitute <tmpl_var name='...'> and {tmpl_var name='...'}
 	out = tmplVarRe.ReplaceAllStringFunc(out, func(match string) string {
 		sub := tmplVarRe.FindStringSubmatch(match)
 		if len(sub) < 2 {
@@ -99,6 +87,124 @@ func RenderString(tpl string, vars map[string]any) string {
 		return fmt.Sprintf("%v", v)
 	})
 	return out
+}
+
+func parseAttrs(raw string) map[string]string {
+	attrs := make(map[string]string)
+	for _, m := range tmplAttrRe.FindAllStringSubmatch(raw, -1) {
+		if len(m) >= 3 {
+			attrs[strings.ToLower(m[1])] = m[2]
+		}
+	}
+	return attrs
+}
+
+func evalLoops(tpl string, vars map[string]any) string {
+	out := tpl
+	for iter := 0; iter < 64; iter++ {
+		closeIdx := strings.Index(out, "</tmpl_loop>")
+		if closeIdx < 0 {
+			break
+		}
+		prefix := out[:closeIdx]
+		matches := tmplLoopOpenRe.FindAllStringSubmatchIndex(prefix, -1)
+		if len(matches) == 0 {
+			out = out[:closeIdx] + out[closeIdx+len("</tmpl_loop>"):]
+			continue
+		}
+		last := matches[len(matches)-1]
+		openStart, openEnd := last[0], last[1]
+		attrs := parseAttrs(prefix[last[2]:last[3]])
+		body := prefix[openEnd:]
+
+		var rendered strings.Builder
+		if items, ok := vars[attrs["name"]].([]map[string]any); ok {
+			for _, item := range items {
+				merged := make(map[string]any, len(vars)+len(item))
+				for k, v := range vars {
+					merged[k] = v
+				}
+				for k, v := range item {
+					merged[k] = v
+				}
+				rendered.WriteString(RenderString(body, merged))
+			}
+		}
+		out = out[:openStart] + rendered.String() + out[closeIdx+len("</tmpl_loop>"):]
+	}
+	return out
+}
+
+func evalIfBlocks(tpl string, vars map[string]any) string {
+	out := tpl
+	for iter := 0; iter < 256; iter++ {
+		closeIdx := strings.Index(out, "</tmpl_if>")
+		if closeIdx < 0 {
+			break
+		}
+		prefix := out[:closeIdx]
+		matches := tmplIfOpenRe.FindAllStringSubmatchIndex(prefix, -1)
+		if len(matches) == 0 {
+			// Strip orphan </tmpl_if>
+			out = out[:closeIdx] + out[closeIdx+len("</tmpl_if>"):]
+			continue
+		}
+		last := matches[len(matches)-1]
+		openStart, openEnd := last[0], last[1]
+		attrs := parseAttrs(prefix[last[2]:last[3]])
+		body := prefix[openEnd:]
+
+		thenPart := body
+		elsePart := ""
+		if elseIdx := strings.Index(body, "<tmpl_else>"); elseIdx >= 0 {
+			thenPart = body[:elseIdx]
+			elsePart = body[elseIdx+len("<tmpl_else>"):]
+		}
+
+		replacement := elsePart
+		if evalCondition(vars[attrs["name"]], attrs["op"], attrs["value"]) {
+			replacement = thenPart
+		}
+		out = out[:openStart] + replacement + out[closeIdx+len("</tmpl_if>"):]
+	}
+	return out
+}
+
+func evalCondition(val any, op, target string) bool {
+	op = strings.TrimSpace(op)
+	if op == "" {
+		return isTruthy(val)
+	}
+	actual := ""
+	if val != nil {
+		actual = strings.TrimSpace(fmt.Sprintf("%v", val))
+	}
+	switch op {
+	case "==", "=":
+		return strings.EqualFold(actual, target)
+	case "!=", "<>":
+		return !strings.EqualFold(actual, target)
+	case ">", "<", ">=", "<=":
+		aNum, errA := strconv.ParseFloat(actual, 64)
+		tNum, errT := strconv.ParseFloat(target, 64)
+		if errA != nil {
+			aNum = 0
+		}
+		if errT != nil {
+			tNum = 0
+		}
+		switch op {
+		case ">":
+			return aNum > tNum
+		case "<":
+			return aNum < tNum
+		case ">=":
+			return aNum >= tNum
+		case "<=":
+			return aNum <= tNum
+		}
+	}
+	return isTruthy(val)
 }
 
 func isTruthy(v any) bool {
