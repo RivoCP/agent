@@ -66,8 +66,10 @@ func (h *EnterpriseOpsHandler) handlePhpOps(ctx context.Context, job datalog.Job
 		dispErr := strings.TrimSpace(strField(job.New, "display_errors", "Off"))
 		opEnable := strings.TrimSpace(strField(job.New, "opcache_enable", "1"))
 		opMem := strings.TrimSpace(strField(job.New, "opcache_memory", "128"))
+		opMaxFiles := strings.TrimSpace(strField(job.New, "opcache_max_files", "10000"))
+		opReval := strings.TrimSpace(strField(job.New, "opcache_revalidate_freq", "2"))
 		disableFn := strings.TrimSpace(strField(job.New, "disable_functions", ""))
-		for _, v := range []string{mem, up, post, execTime, inputTime, maxVars, maxUploads, dispErr, opEnable, opMem, disableFn} {
+		for _, v := range []string{mem, up, post, execTime, inputTime, maxVars, maxUploads, dispErr, opEnable, opMem, opMaxFiles, opReval, disableFn} {
 			if !reIniValue.MatchString(v) {
 				return "", fmt.Errorf("php_ops: unsafe ini value %q", v)
 			}
@@ -77,8 +79,8 @@ func (h *EnterpriseOpsHandler) handlePhpOps(ctx context.Context, job datalog.Job
 		}
 		iniPath := fmt.Sprintf("/etc/php/%s/fpm/conf.d/99-rivocp-custom.ini", ver)
 		content := fmt.Sprintf(
-			"; Managed by RivoCP Go Agent (rivocpd)\nmemory_limit = %s\nupload_max_filesize = %s\npost_max_size = %s\nmax_execution_time = %s\nmax_input_time = %s\nmax_input_vars = %s\nmax_file_uploads = %s\ndate.timezone = %s\ndisplay_errors = %s\nopcache.enable = %s\nopcache.memory_consumption = %s\ndisable_functions = %s\n",
-			mem, up, post, execTime, inputTime, maxVars, maxUploads, tz, dispErr, opEnable, opMem, disableFn,
+			"; Managed by RivoCP Go Agent (rivocpd)\nmemory_limit = %s\nupload_max_filesize = %s\npost_max_size = %s\nmax_execution_time = %s\nmax_input_time = %s\nmax_input_vars = %s\nmax_file_uploads = %s\ndate.timezone = %s\ndisplay_errors = %s\nopcache.enable = %s\nopcache.memory_consumption = %s\nopcache.max_accelerated_files = %s\nopcache.revalidate_freq = %s\ndisable_functions = %s\n",
+			mem, up, post, execTime, inputTime, maxVars, maxUploads, tz, dispErr, opEnable, opMem, opMaxFiles, opReval, disableFn,
 		)
 		if h.dryRun {
 			reloads.Schedule(fpmUnit)
