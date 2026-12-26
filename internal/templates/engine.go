@@ -13,8 +13,8 @@ var (
 	// Support both <tmpl_var name='...'> (vlibTemplate / server/conf/*.master) and {tmpl_var name='...'}.
 	tmplVarRe      = regexp.MustCompile(`[<\{]tmpl_var\s+name=['"]([^'"]+)['"][^>\}]*[>\}]`)
 	tmplAttrRe     = regexp.MustCompile(`(\w+)\s*=\s*['"]([^'"]*)['"]`)
-	tmplIfOpenRe   = regexp.MustCompile(`<tmpl_if\s+([^>]+)>`)
-	tmplLoopOpenRe = regexp.MustCompile(`<tmpl_loop\s+([^>]+)>`)
+	tmplIfOpenRe   = regexp.MustCompile(`<tmpl_if\s+((?:[^>'"]|'[^']*'|"[^"]*")*)>`)
+	tmplLoopOpenRe = regexp.MustCompile(`<tmpl_loop\s+((?:[^>'"]|'[^']*'|"[^"]*")*)>`)
 )
 
 // Engine resolves RivoCP .master templates with full conf-custom override precedence:
