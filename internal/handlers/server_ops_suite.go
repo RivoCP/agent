@@ -12,12 +12,9 @@ import (
 )
 
 var (
-	allowedPHPVersions = map[string]bool{"8.1": true, "8.2": true, "8.3": true, "8.4": true, "8.5": true, "8.6": true}
-	allowedPHPExts     = map[string]bool{
-		"imagick": true, "redis": true, "apcu": true, "intl": true, "gd": true,
-		"bcmath": true, "zip": true, "soap": true, "pgsql": true, "sqlite3": true,
-		"mongodb": true, "curl": true, "mbstring": true, "xml": true, "opcache": true,
-	}
+	allowedPHPVersions  = map[string]bool{"8.1": true, "8.2": true, "8.3": true, "8.4": true, "8.5": true, "8.6": true}
+	disallowedPHPExts   = map[string]bool{"fpm": true, "cli": true, "cgi": true, "common": true, "dev": true, "phpdbg": true, "embed": true, "dbg": true, "all-dev": true}
+	rePHPExtName        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 	rePortSpec     = regexp.MustCompile(`^\d{1,5}(:\d{1,5})?$`)
 	reCIDROrIP     = regexp.MustCompile(`^[0-9a-fA-F.:/]{3,45}$`)
 	reSSHPubKey    = regexp.MustCompile(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256)\s+[A-Za-z0-9+/=]+(\s+[^\r\n]{1,120})?$`)
@@ -36,7 +33,7 @@ func (h *EnterpriseOpsHandler) handlePhpOps(ctx context.Context, job datalog.Job
 	switch op {
 	case "php_ext_install", "php_ext_remove":
 		ext := strings.ToLower(strings.TrimSpace(strField(job.New, "extension", "")))
-		if !allowedPHPExts[ext] {
+		if !rePHPExtName.MatchString(ext) || disallowedPHPExts[ext] || strings.HasSuffix(ext, "-dev") || strings.HasSuffix(ext, "-dbgsym") {
 			return "", fmt.Errorf("php_ops: disallowed extension %q", ext)
 		}
 		pkg := fmt.Sprintf("php%s-%s", ver, ext)
@@ -62,17 +59,26 @@ func (h *EnterpriseOpsHandler) handlePhpOps(ctx context.Context, job datalog.Job
 		up := strings.TrimSpace(strField(job.New, "upload_max_filesize", "64M"))
 		post := strings.TrimSpace(strField(job.New, "post_max_size", "64M"))
 		execTime := strings.TrimSpace(strField(job.New, "max_execution_time", "120"))
+		inputTime := strings.TrimSpace(strField(job.New, "max_input_time", "60"))
 		maxVars := strings.TrimSpace(strField(job.New, "max_input_vars", "3000"))
+		maxUploads := strings.TrimSpace(strField(job.New, "max_file_uploads", "20"))
+		tz := strings.TrimSpace(strField(job.New, "date_timezone", "UTC"))
+		dispErr := strings.TrimSpace(strField(job.New, "display_errors", "Off"))
+		opEnable := strings.TrimSpace(strField(job.New, "opcache_enable", "1"))
+		opMem := strings.TrimSpace(strField(job.New, "opcache_memory", "128"))
 		disableFn := strings.TrimSpace(strField(job.New, "disable_functions", ""))
-		for _, v := range []string{mem, up, post, execTime, maxVars, disableFn} {
+		for _, v := range []string{mem, up, post, execTime, inputTime, maxVars, maxUploads, dispErr, opEnable, opMem, disableFn} {
 			if !reIniValue.MatchString(v) {
 				return "", fmt.Errorf("php_ops: unsafe ini value %q", v)
 			}
 		}
+		if tz == "" || strings.ContainsAny(tz, "\r\n ;'\"") {
+			tz = "UTC"
+		}
 		iniPath := fmt.Sprintf("/etc/php/%s/fpm/conf.d/99-rivocp-custom.ini", ver)
 		content := fmt.Sprintf(
-			"; Managed by RivoCP Go Agent (rivocpd)\nmemory_limit = %s\nupload_max_filesize = %s\npost_max_size = %s\nmax_execution_time = %s\nmax_input_vars = %s\ndisable_functions = %s\n",
-			mem, up, post, execTime, maxVars, disableFn,
+			"; Managed by RivoCP Go Agent (rivocpd)\nmemory_limit = %s\nupload_max_filesize = %s\npost_max_size = %s\nmax_execution_time = %s\nmax_input_time = %s\nmax_input_vars = %s\nmax_file_uploads = %s\ndate.timezone = %s\ndisplay_errors = %s\nopcache.enable = %s\nopcache.memory_consumption = %s\ndisable_functions = %s\n",
+			mem, up, post, execTime, inputTime, maxVars, maxUploads, tz, dispErr, opEnable, opMem, disableFn,
 		)
 		if h.dryRun {
 			reloads.Schedule(fpmUnit)
