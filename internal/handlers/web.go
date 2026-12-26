@@ -429,6 +429,11 @@ func (h *WebHandler) syncPhpFpmPool(s WebSiteSpec, reloads *ReloadQueue) error {
 		if err := os.MkdirAll(poolDir, 0o755); err != nil {
 			return err
 		}
+		if s.PHPSocket != "" {
+			if err := os.MkdirAll(filepath.Dir(s.PHPSocket), 0o755); err != nil {
+				return err
+			}
+		}
 		if err := atomicWriteFile(poolFile, []byte(content), 0o644); err != nil {
 			return err
 		}
