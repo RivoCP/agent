@@ -145,7 +145,9 @@ func (h *MailHandler) handleMailDomain(ctx context.Context, job datalog.Job, rel
 		if job.Action == "d" || !boolField(src, "dkim", false) {
 			if !h.dryRun {
 				_ = os.Remove(privKeyPath)
+				h.syncRspamdDkimMaps(ctx)
 			}
+			reloads.Schedule("rspamd")
 		} else {
 			if !h.dryRun {
 				if err := os.MkdirAll(h.DKIMDir, 0o750); err != nil {
@@ -163,6 +165,10 @@ func (h *MailHandler) handleMailDomain(ctx context.Context, job datalog.Job, rel
 				if _, err := h.runner.Run(ctx, "rspamadm", "dkim_keygen", "-s", selector, "-d", domain, "-b", "2048", "-k", privKeyPath); err != nil {
 					return "", fmt.Errorf("mail handler: rspamadm dkim_keygen failed for %s: %w", domain, err)
 				}
+			}
+			if !h.dryRun {
+				_, _ = h.runner.Run(ctx, "chown", "-R", "_rspamd:_rspamd", h.DKIMDir)
+				h.syncRspamdDkimMaps(ctx)
 			}
 			reloads.Schedule("rspamd")
 		}
@@ -371,4 +377,47 @@ server {
 
 	reloads.Schedule("nginx")
 	return fmt.Sprintf("provisioned MTA-STS (%s) policy & HTTPS vhost for %s", mode, stsHost), nil
+}
+
+// syncRspamdDkimMaps regenerates /etc/rspamd/local.d/dkim_domains.map and dkim_selectors.map
+// from all `<domain>.<selector>.key` files present in h.DKIMDir and aligns _rspamd ownership.
+func (h *MailHandler) syncRspamdDkimMaps(ctx context.Context) {
+	entries, err := os.ReadDir(h.DKIMDir)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(h.RspamdDir, 0o755); err != nil {
+		return
+	}
+
+	var domLines, selLines []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".key") {
+			continue
+		}
+		stem := strings.TrimSuffix(entry.Name(), ".key")
+		lastDot := strings.LastIndex(stem, ".")
+		if lastDot <= 0 || lastDot >= len(stem)-1 {
+			continue
+		}
+		dom := stem[:lastDot]
+		sel := stem[lastDot+1:]
+		fullPath := filepath.Join(h.DKIMDir, entry.Name())
+		domLines = append(domLines, fmt.Sprintf("%s %s", dom, filepath.ToSlash(fullPath)))
+		selLines = append(selLines, fmt.Sprintf("%s %s", dom, sel))
+	}
+
+	domMap := filepath.Join(h.RspamdDir, "dkim_domains.map")
+	selMap := filepath.Join(h.RspamdDir, "dkim_selectors.map")
+	domBody := strings.Join(domLines, "\n")
+	if domBody != "" {
+		domBody += "\n"
+	}
+	selBody := strings.Join(selLines, "\n")
+	if selBody != "" {
+		selBody += "\n"
+	}
+	_ = atomicWriteFile(domMap, []byte(domBody), 0o644)
+	_ = atomicWriteFile(selMap, []byte(selBody), 0o644)
+	_, _ = h.runner.Run(ctx, "chown", "_rspamd:_rspamd", domMap, selMap)
 }
