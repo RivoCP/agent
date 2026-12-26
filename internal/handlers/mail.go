@@ -308,7 +308,7 @@ func (h *MailHandler) handleMtaSts(ctx context.Context, job datalog.Job, reloads
 	}
 
 	// Issue/install EC-384 certificate for mta-sts.<domain> via acme.sh
-	_, _ = h.runner.Run(ctx, "acme.sh", "--issue", "--keylength", "ec-384", "-w", h.AcmeWebroot, "-d", stsHost)
+	_, _ = h.runner.Run(ctx, "acme.sh", "--issue", "--server", "letsencrypt", "--keylength", "ec-384", "-w", h.AcmeWebroot, "-d", stsHost)
 	_, _ = h.runner.Run(ctx, "acme.sh", "--install-cert", "-d", stsHost, "--ecc", "--fullchain-file", certFile, "--key-file", keyFile)
 
 	rawVhost := fmt.Sprintf(`# Managed by RivoCP Go Agent (rivocpd) — MTA-STS for %s

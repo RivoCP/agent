@@ -166,7 +166,7 @@ networks:
 			if !h.dryRun {
 				_ = os.MkdirAll(sslDir, 0o700)
 			}
-			_, _ = h.runner.Run(ctx, "acme.sh", "--issue", "--keylength", "ec-384", "-w", h.AcmeWebroot, "-d", domain)
+			_, _ = h.runner.Run(ctx, "acme.sh", "--issue", "--server", "letsencrypt", "--keylength", "ec-384", "-w", h.AcmeWebroot, "-d", domain)
 			_, _ = h.runner.Run(ctx, "acme.sh", "--install-cert", "-d", domain, "--ecc", "--fullchain-file", certFile, "--key-file", keyFile)
 		}
 		formatted := formatter.FormatNginx(RenderNodeAppNginxVhost(domain, port, sslEnabled, certFile, keyFile, h.AcmeWebroot))

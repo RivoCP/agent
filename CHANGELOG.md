@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
-- **ACME EC-384 Key Length Upgrade (`internal/handlers/web.go`, `docker.go`, `mail.go`, `nodeapp.go`):** Upgraded `acme.sh --issue --keylength` from deprecated `ec-256` to `ec-384` across all handlers so Let's Encrypt issuance succeeds on modern `acme.sh` releases without exit status 1.
+- **ACME EC-384 + Explicit `--server letsencrypt` + Exit-Code-2 Handling (`internal/handlers/web.go`, `docker.go`, `mail.go`, `nodeapp.go`):** Upgraded `acme.sh --issue` to `--server letsencrypt --keylength ec-384` (preventing ZeroSSL default-CA registration failures and deprecated `ec-256` errors) and treated `acme.sh` exit status `2` ("domains not changed / already valid") as success so `--install-cert` always runs.
 
 ### Added
 - **PHP 8.6 Support (`internal/execsafe/execsafe.go`, `internal/handlers/server_ops_suite.go`, `internal/handlers/enterprise_ops.go`):** Allowlisted `php-fpm8.6`, `8.6` PHP operations (extension install/uninstall, `php.ini` updates, FPM restarts), and `php8.6-fpm` reload hooks.

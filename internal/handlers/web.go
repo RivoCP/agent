@@ -351,7 +351,7 @@ func (h *WebHandler) provisionSSL(ctx context.Context, s *WebSiteSpec) error {
 		if s.ServerMode == "caddy" {
 			return nil
 		}
-		args := []string{"--issue", "--keylength", "ec-384", "-w", s.AcmeWebroot}
+		args := []string{"--issue", "--server", "letsencrypt", "--keylength", "ec-384", "-w", s.AcmeWebroot}
 		for _, name := range s.ServerNames() {
 			if !strings.HasPrefix(name, "*.") {
 				args = append(args, "-d", name)
@@ -369,7 +369,10 @@ func (h *WebHandler) provisionSSL(ctx context.Context, s *WebSiteSpec) error {
 			}
 		} else {
 			if _, err := h.runner.Run(ctx, "acme.sh", args...); err != nil {
-				return fmt.Errorf("web handler: acme.sh issue failed for %s: %w", s.Domain, err)
+				// acme.sh exits with code 2 when the certificate already exists and is still valid ("Domains not changed")
+				if !strings.Contains(err.Error(), "exit status 2") {
+					return fmt.Errorf("web handler: acme.sh issue failed for %s: %w", s.Domain, err)
+				}
 			}
 			if _, err := h.runner.Run(ctx, "acme.sh", "--install-cert", "-d", s.Domain, "--ecc",
 				"--fullchain-file", s.SSLCertFile, "--key-file", s.SSLKeyFile); err != nil {

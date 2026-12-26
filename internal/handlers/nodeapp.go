@@ -144,7 +144,7 @@ WantedBy=multi-user.target
 	certFile := filepath.ToSlash(filepath.Join(appDir, "ssl", domain+".crt"))
 	keyFile := filepath.ToSlash(filepath.Join(appDir, "ssl", domain+".key"))
 	if sslEnabled {
-		_, _ = h.runner.Run(ctx, "acme.sh", "--issue", "--keylength", "ec-384", "-w", h.AcmeWebroot, "-d", domain)
+		_, _ = h.runner.Run(ctx, "acme.sh", "--issue", "--server", "letsencrypt", "--keylength", "ec-384", "-w", h.AcmeWebroot, "-d", domain)
 		_, _ = h.runner.Run(ctx, "acme.sh", "--install-cert", "-d", domain, "--ecc", "--fullchain-file", certFile, "--key-file", keyFile)
 	}
 
