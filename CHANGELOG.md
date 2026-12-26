@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **ACME EC-384 Key Length Upgrade (`internal/handlers/web.go`, `docker.go`, `mail.go`, `nodeapp.go`):** Upgraded `acme.sh --issue --keylength` from deprecated `ec-256` to `ec-384` across all handlers so Let's Encrypt issuance succeeds on modern `acme.sh` releases without exit status 1.
+
 ### Added
 - **Live aaPanel Mail Backup Archive Restore (`internal/handlers/migrator.go`, `migrator_test.go`):** Added pure-Go Zip-Slip-safe `.tar.gz` extraction (`restoreAaPanelMailBackup`) that normalizes aaPanel `/www/vmail/<domain>/<user>/cur|new|tmp` into RivoCP's `/var/vmail/<domain>/<user>/Maildir/`, restores `.sieve` scripts and `/var/lib/rspamd/dkim/*.key` (`0600`), sets `vmail:vmail` ownership, and reloads Postfix/Dovecot/Rspamd.
 - **1-Click Universal Panel & Mailserver Migrator Engine (`internal/handlers/migrator.go`, `internal/handlers/migrator_test.go`):** Implemented verified official API clients and SSH/local auto-detection for **Mailcow** (`/api/v1` `X-API-Key` + DKIM), **Stalwart** (`/api/principal` Bearer/Basic + signature settings), **aaPanel Web & Mail (`mail_sys`)** (MD5 `request_token` signing), **HestiaCP / VestaCP** (`:8083/api/`), **KeyHelp** (`/api/v2`), **Froxlor** (`/api.php`), **ISPConfig 3** (`/remote/json.php`), **CyberPanel** (`/cloudAPI/`), **Virtualmin** (`remote.cgi`), and **CloudPanel** (SSH), backed by full `httptest.NewServer` mock-API integration tests and SSRF/path-traversal guards.

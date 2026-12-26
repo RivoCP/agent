@@ -351,7 +351,7 @@ func (h *WebHandler) provisionSSL(ctx context.Context, s *WebSiteSpec) error {
 		if s.ServerMode == "caddy" {
 			return nil
 		}
-		args := []string{"--issue", "--keylength", "ec-256", "-w", s.AcmeWebroot}
+		args := []string{"--issue", "--keylength", "ec-384", "-w", s.AcmeWebroot}
 		for _, name := range s.ServerNames() {
 			if !strings.HasPrefix(name, "*.") {
 				args = append(args, "-d", name)
