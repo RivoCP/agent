@@ -41,48 +41,59 @@ func (q *ReloadQueue) List() []string {
 }
 
 func (q *ReloadQueue) Flush(ctx context.Context, runner *execsafe.Runner, logger *slog.Logger) error {
+	var firstErr error
 	for _, svc := range q.List() {
+		var err error
 		switch svc {
 		case "nginx":
-			if _, err := runner.Run(ctx, "nginx", "-t"); err != nil {
-				return fmt.Errorf("nginx config test failed: %w", err)
-			}
-			if _, err := runner.Run(ctx, "systemctl", "reload", "nginx"); err != nil {
-				return err
+			if _, e := runner.Run(ctx, "nginx", "-t"); e != nil {
+				err = fmt.Errorf("nginx config test failed: %w", e)
+			} else if _, e := runner.Run(ctx, "systemctl", "reload", "nginx"); e != nil {
+				err = e
 			}
 		case "apache2":
-			if _, err := runner.Run(ctx, "apache2ctl", "configtest"); err != nil {
-				return fmt.Errorf("apache2 config test failed: %w", err)
-			}
-			if _, err := runner.Run(ctx, "systemctl", "reload", "apache2"); err != nil {
-				return err
+			if _, e := runner.Run(ctx, "apache2ctl", "configtest"); e != nil {
+				err = fmt.Errorf("apache2 config test failed: %w", e)
+			} else if _, e := runner.Run(ctx, "systemctl", "reload", "apache2"); e != nil {
+				err = e
 			}
 		case "caddy":
-			if _, err := runner.Run(ctx, "caddy", "validate", "--config", "/etc/caddy/Caddyfile"); err != nil {
-				return fmt.Errorf("caddy config validation failed: %w", err)
-			}
-			if _, err := runner.Run(ctx, "systemctl", "reload", "caddy"); err != nil {
-				return err
+			if _, e := runner.Run(ctx, "caddy", "validate", "--config", "/etc/caddy/Caddyfile"); e != nil {
+				err = fmt.Errorf("caddy config validation failed: %w", e)
+			} else if _, e := runner.Run(ctx, "systemctl", "reload", "caddy"); e != nil {
+				err = e
 			}
 		case "bind9":
-			if _, err := runner.Run(ctx, "rndc", "reload"); err != nil {
-				return err
+			// Skip rndc reload gracefully when local BIND9 is not running (e.g. Cloudflare DNS mode)
+			if _, e := runner.Run(ctx, "rndc", "reload"); e != nil {
+				logger.Warn("skipped bind9 reload (service inactive or Cloudflare DNS mode)", "error", e)
+				continue
 			}
 		default:
 			if strings.HasPrefix(svc, "php") && strings.HasSuffix(svc, "-fpm") {
 				ver := strings.TrimSuffix(strings.TrimPrefix(svc, "php"), "-fpm")
 				bin := "php-fpm" + ver
-				if _, err := runner.Run(ctx, bin, "-t"); err != nil {
-					return fmt.Errorf("%s config test failed: %w", bin, err)
+				if _, e := runner.Run(ctx, bin, "-t"); e != nil {
+					err = fmt.Errorf("%s config test failed: %w", bin, e)
 				}
 			}
-			if _, err := runner.Run(ctx, "systemctl", "reload", svc); err != nil {
-				return err
+			if err == nil {
+				if _, e := runner.Run(ctx, "systemctl", "reload", svc); e != nil {
+					err = e
+				}
 			}
+		}
+
+		if err != nil {
+			logger.Error("service reload failed", "service", svc, "error", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 		logger.Info("reloaded service", "service", svc)
 	}
-	return nil
+	return firstErr
 }
 
 // Registry maps sys_datalog table names to modular Go handlers.

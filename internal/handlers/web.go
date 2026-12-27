@@ -340,6 +340,46 @@ func (h *WebHandler) ensureSystemUserAndDirs(ctx context.Context, s WebSiteSpec)
 				return err
 			}
 		}
+		// Seed a clean default landing page if no index file exists yet
+		webDir := filepath.Join(s.DocumentRoot, "web")
+		hasIndex := false
+		for _, idx := range []string{"index.html", "index.php", "index.htm"} {
+			if _, err := os.Stat(filepath.Join(webDir, idx)); err == nil {
+				hasIndex = true
+				break
+			}
+		}
+		if !hasIndex {
+			defaultHTML := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>%s — Hosted with RivoCP</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: radial-gradient(circle at 20%% 15%%, #0f2942, #070b18 65%%); color: #f8fafc; padding: 24px; }
+    .card { max-width: 540px; width: 100%%; background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 18px; padding: 36px 32px; text-align: center; box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7); }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); margin-bottom: 16px; }
+    h1 { margin: 0 0 10px; font-size: 26px; letter-spacing: -0.02em; }
+    p { margin: 0 0 18px; color: #94a3b8; font-size: 15px; line-height: 1.6; }
+    code { background: rgba(148, 163, 184, 0.14); padding: 2px 7px; border-radius: 6px; font-size: 13px; color: #38bdf8; }
+    .foot { margin-top: 22px; font-size: 12px; color: #64748b; }
+    .foot a { color: #38bdf8; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">● Online &amp; Ready</span>
+    <h1>%s</h1>
+    <p>This website has been provisioned successfully. Upload your files into <code>/web</code> to replace this default page.</p>
+    <div class="foot">Powered by <a href="https://rivocp.com" target="_blank" rel="noopener">RivoCP</a></div>
+  </main>
+</body>
+</html>
+`, s.Domain, s.Domain)
+			_ = os.WriteFile(filepath.Join(webDir, "index.html"), []byte(defaultHTML), 0o644)
+		}
 	}
 
 	_, _ = h.runner.Run(ctx, "chown", "-R", s.SystemUser+":"+s.SystemGroup, filepath.Join(s.DocumentRoot, "web"), filepath.Join(s.DocumentRoot, "private"), filepath.Join(s.DocumentRoot, "tmp"))
