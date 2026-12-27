@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/RivoCP/agent/internal/datalog"
 	"github.com/RivoCP/agent/internal/execsafe"
@@ -76,6 +77,16 @@ func (h *WebHandler) Tables() []string {
 }
 
 func (h *WebHandler) Handle(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
+	if job.DBTable == "rivo_web_site_profiles" {
+		src := job.New
+		if len(src) == 0 {
+			src = job.Old
+		}
+		if strings.TrimSpace(strField(src, "domain", "")) == "" {
+			return "site profile synced via parent web_domain", nil
+		}
+	}
+
 	spec, err := h.parseSpec(job)
 	if err != nil {
 		return "", err
@@ -415,17 +426,17 @@ func (h *WebHandler) provisionSSL(ctx context.Context, s *WebSiteSpec) error {
 					cbArgs = append(cbArgs, "-d", name)
 				}
 			}
-			if _, err := h.runner.Run(ctx, "certbot", cbArgs...); err != nil {
+			if _, err := h.runner.RunWithTimeout(ctx, 2*time.Minute, "certbot", cbArgs...); err != nil {
 				return fmt.Errorf("web handler: certbot failed for %s: %w", s.Domain, err)
 			}
 		} else {
-			if _, err := h.runner.Run(ctx, "acme.sh", args...); err != nil {
+			if _, err := h.runner.RunWithTimeout(ctx, 2*time.Minute, "acme.sh", args...); err != nil {
 				// acme.sh exits with code 2 when the certificate already exists and is still valid ("Domains not changed")
 				if !strings.Contains(err.Error(), "exit status 2") {
 					return fmt.Errorf("web handler: acme.sh issue failed for %s: %w", s.Domain, err)
 				}
 			}
-			if _, err := h.runner.Run(ctx, "acme.sh", "--install-cert", "-d", s.Domain, "--ecc",
+			if _, err := h.runner.RunWithTimeout(ctx, 60*time.Second, "acme.sh", "--install-cert", "-d", s.Domain, "--ecc",
 				"--fullchain-file", s.SSLCertFile, "--key-file", s.SSLKeyFile); err != nil {
 				return fmt.Errorf("web handler: acme.sh install-cert failed for %s: %w", s.Domain, err)
 			}

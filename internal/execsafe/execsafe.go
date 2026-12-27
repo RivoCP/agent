@@ -153,6 +153,7 @@ func (r *Runner) RunWithTimeout(ctx context.Context, timeout time.Duration, bina
 
 	// #nosec G204 -- binary is strictly allowlisted above and invoked directly without a shell
 	cmd := exec.CommandContext(runCtx, binary, args...)
+	configureCmd(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

@@ -83,11 +83,19 @@ func (c *Client) FetchJobs(ctx context.Context, serverID, afterID int) (JobsResp
 	return out, nil
 }
 
+func truncateAckMessage(msg string, maxRunes int) string {
+	runes := []rune(msg)
+	if len(runes) <= maxRunes {
+		return msg
+	}
+	return string(runes[:maxRunes-3]) + "..."
+}
+
 func (c *Client) AckJob(ctx context.Context, serverID, datalogID int, status, message string) error {
 	body, err := json.Marshal(map[string]any{
 		"server_id": serverID,
 		"status":    status,
-		"message":   message,
+		"message":   truncateAckMessage(message, 950),
 	})
 	if err != nil {
 		return err
