@@ -27,6 +27,12 @@ type WebSiteSpec struct {
 	SSLLetsEncrypt   bool
 	SSLHSTS          bool
 	RewriteToHTTPS   bool
+	EnableHTTP2      bool
+	EnableHTTP3      bool
+	ForceHTTP1       bool
+	SecurityHeaders  bool
+	BlockBadBots     bool
+	BlockedIPs       []string
 	SSLCertFile      string
 	SSLKeyFile       string
 	SSLCertPEM       string
@@ -100,15 +106,21 @@ func RenderNginxVhost(s WebSiteSpec) string {
 		b.WriteString("}\n")
 	}
 
-	// HTTPS (Port 443 + HTTP/3 QUIC) server block
+	// HTTPS (Port 443 + optional HTTP/2 & HTTP/3 QUIC) server block
 	if s.SSL {
 		b.WriteString("\nserver {\n")
 		b.WriteString("    listen 443 ssl;\n")
 		b.WriteString("    listen [::]:443 ssl;\n")
-		b.WriteString("    listen 443 quic;\n")
-		b.WriteString("    listen [::]:443 quic;\n")
-		b.WriteString("    http2 on;\n")
-		b.WriteString("    http3 on;\n")
+		if s.EnableHTTP3 && !s.ForceHTTP1 {
+			b.WriteString("    listen 443 quic;\n")
+			b.WriteString("    listen [::]:443 quic;\n")
+		}
+		if s.EnableHTTP2 && !s.ForceHTTP1 {
+			b.WriteString("    http2 on;\n")
+		}
+		if s.EnableHTTP3 && !s.ForceHTTP1 {
+			b.WriteString("    http3 on;\n")
+		}
 		fmt.Fprintf(&b, "    server_name %s;\n", names)
 		fmt.Fprintf(&b, "    root %s;\n", webRoot)
 		b.WriteString("    index index.php index.html index.htm;\n\n")
@@ -120,13 +132,29 @@ func RenderNginxVhost(s WebSiteSpec) string {
 		b.WriteString("    ssl_prefer_server_ciphers off;\n")
 		b.WriteString("    ssl_session_cache shared:SSL:10m;\n")
 		b.WriteString("    ssl_session_timeout 1d;\n\n")
-		b.WriteString("    add_header Alt-Svc 'h3=\":443\"; ma=86400' always;\n")
+		if s.EnableHTTP3 && !s.ForceHTTP1 {
+			b.WriteString("    add_header Alt-Svc 'h3=\":443\"; ma=86400' always;\n")
+		}
 		if s.SSLHSTS {
 			b.WriteString("    add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;\n")
 		}
-		b.WriteString("    add_header X-Content-Type-Options \"nosniff\" always;\n")
-		b.WriteString("    add_header X-Frame-Options \"SAMEORIGIN\" always;\n")
-		b.WriteString("    add_header Referrer-Policy \"strict-origin-when-cross-origin\" always;\n\n")
+		if s.SecurityHeaders {
+			b.WriteString("    add_header X-Content-Type-Options \"nosniff\" always;\n")
+			b.WriteString("    add_header X-Frame-Options \"SAMEORIGIN\" always;\n")
+			b.WriteString("    add_header Referrer-Policy \"strict-origin-when-cross-origin\" always;\n")
+			b.WriteString("    add_header Permissions-Policy \"geolocation=(), microphone=(), camera=()\" always;\n\n")
+		}
+		if len(s.BlockedIPs) > 0 {
+			for _, ip := range s.BlockedIPs {
+				fmt.Fprintf(&b, "    deny %s;\n", ip)
+			}
+			b.WriteString("\n")
+		}
+		if s.BlockBadBots {
+			b.WriteString("    if ($http_user_agent ~* \"(GPTBot|Bytespider|CCBot|ClaudeBot|SemrushBot|AhrefsBot|MJ12bot|DotBot|PetalBot)\") {\n")
+			b.WriteString("        return 403;\n")
+			b.WriteString("    }\n\n")
+		}
 
 		writeNginxLocations(&b, s)
 		b.WriteString("}\n")

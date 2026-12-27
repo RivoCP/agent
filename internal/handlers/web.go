@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -280,6 +281,12 @@ func (h *WebHandler) parseSpec(job datalog.Job) (WebSiteSpec, error) {
 		SSLLetsEncrypt:   boolField(src, "ssl_letsencrypt", false),
 		SSLHSTS:          boolField(src, "ssl_hsts", true),
 		RewriteToHTTPS:   boolField(src, "rewrite_to_https", true),
+		EnableHTTP2:      boolField(src, "enable_spdy", true),
+		EnableHTTP3:      boolField(src, "http3_quic_enabled", true),
+		ForceHTTP1:       boolField(src, "force_http1", false),
+		SecurityHeaders:  boolField(src, "security_headers_enabled", true),
+		BlockBadBots:     boolField(src, "block_bad_bots", false),
+		BlockedIPs:       parseBlockedIPs(strField(src, "blocked_ips", "")),
 		SSLCertFile:      filepath.ToSlash(certFile),
 		SSLKeyFile:       filepath.ToSlash(keyFile),
 		SSLCertPEM:       strField(src, "ssl_cert", ""),
@@ -510,4 +517,22 @@ func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+func parseBlockedIPs(raw string) []string {
+	var out []string
+	for _, line := range strings.Split(raw, "\n") {
+		entry := strings.TrimSpace(line)
+		if entry == "" || strings.HasPrefix(entry, "#") {
+			continue
+		}
+		if net.ParseIP(entry) != nil {
+			out = append(out, entry)
+			continue
+		}
+		if _, cidr, err := net.ParseCIDR(entry); err == nil && cidr != nil {
+			out = append(out, cidr.String())
+		}
+	}
+	return out
 }
