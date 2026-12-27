@@ -50,6 +50,12 @@ func NewDefaultScheduler(runner *execsafe.Runner, logger *slog.Logger) *Schedule
 			Name:     "600-jailkit_maintenance",
 			Interval: 24 * time.Hour,
 			Run: func(ctx context.Context) error {
+				if _, err := os.Stat("/usr/sbin/jk_update"); err != nil {
+					return nil
+				}
+				if raw, err := os.ReadFile("/etc/jailkit/jk_update.ini"); err != nil || !strings.Contains(string(raw), "[/") {
+					return nil
+				}
 				_, err := runner.Run(ctx, "jk_update", "-a")
 				return err
 			},

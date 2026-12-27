@@ -219,6 +219,7 @@ func TestRenderCaddyVhostAndWebHandler(t *testing.T) {
 	wh.CaddySitesAvailable = filepath.Join(tmp, "caddy-avail")
 	wh.CaddySitesEnabled = filepath.Join(tmp, "caddy-enabled")
 	wh.PhpFpmBaseDir = filepath.Join(tmp, "php")
+	wh.PhpSocketBaseDir = filepath.Join(tmp, "run")
 	wh.Templates = nil
 
 	reloads := NewReloadQueue()

@@ -22,6 +22,7 @@ func newTestWebHandler(t *testing.T, runner *execsafe.Runner) (*WebHandler, stri
 	h.ApacheSitesAvail = filepath.Join(root, "apache2", "sites-available")
 	h.ApacheSitesEnabled = filepath.Join(root, "apache2", "sites-enabled")
 	h.PhpFpmBaseDir = filepath.Join(root, "php")
+	h.PhpSocketBaseDir = filepath.Join(root, "run")
 	return h, root
 }
 
@@ -118,7 +119,7 @@ func TestWebHandlerHybridFullProvisionAndDelete(t *testing.T) {
 		"<VirtualHost *:8088>",
 		"ServerName drloki.fun",
 		"ServerAlias www.drloki.fun app.drloki.fun cdn.drloki.fun",
-		"proxy:unix:/var/lib/php8.4-fpm/web42.sock|fcgi://localhost",
+		"proxy:unix:" + filepath.ToSlash(filepath.Join(h.PhpSocketBaseDir, "php8.4-fpm", "web42.sock")) + "|fcgi://localhost",
 		"KeepAliveTimeout 15",
 	} {
 		if !strings.Contains(apacheStr, want) {
