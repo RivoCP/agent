@@ -54,7 +54,23 @@ func (h *DNSHandler) Tables() []string {
 	return []string{"dns_soa", "dns_rr"}
 }
 
+func (h *DNSHandler) isLocalDNSActive(ctx context.Context) bool {
+	if h.dryRun {
+		return true
+	}
+	for _, unit := range []string{"bind9", "named", "pdns"} {
+		if _, err := h.runner.Run(ctx, "systemctl", "is-active", "--quiet", unit); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *DNSHandler) Handle(ctx context.Context, job datalog.Job, reloads *ReloadQueue) (string, error) {
+	if !h.dryRun && h.ZonesDir == "/etc/bind" && !h.isLocalDNSActive(ctx) {
+		return "skipped local DNS sync (local DNS daemon inactive / external DNS mode)", nil
+	}
+
 	src := job.New
 	if job.Action == "d" && len(job.Old) > 0 {
 		src = job.Old
