@@ -187,11 +187,23 @@ func writeNginxLocations(b *strings.Builder, s WebSiteSpec) {
 		case "PROXY":
 			b.WriteString("    location / {\n")
 			fmt.Fprintf(b, "        proxy_pass %s;\n", s.RedirectPath)
+			b.WriteString("        proxy_http_version 1.1;\n")
+			b.WriteString("        proxy_set_header Upgrade $http_upgrade;\n")
+			b.WriteString("        proxy_set_header Connection \"upgrade\";\n")
 			b.WriteString("        proxy_set_header Host $host;\n")
 			b.WriteString("        proxy_set_header X-Real-IP $remote_addr;\n")
 			b.WriteString("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
 			b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
+			b.WriteString("        proxy_ssl_server_name on;\n")
+			b.WriteString("        proxy_read_timeout 300s;\n")
+			b.WriteString("        proxy_send_timeout 300s;\n")
 			b.WriteString("    }\n")
+			if strings.TrimSpace(s.NginxDirectives) != "" {
+				b.WriteString("\n    # Custom NGINX Directives\n")
+				for _, line := range strings.Split(strings.TrimSpace(s.NginxDirectives), "\n") {
+					b.WriteString("    " + strings.TrimSpace(line) + "\n")
+				}
+			}
 			return
 		}
 	}

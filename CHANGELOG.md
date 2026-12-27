@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Go 1.27 Toolchain (`go.mod`):** Upgraded `RivoCP/agent` (`rivocpd`) from Go 1.24 to **Go 1.27** (`go1.27.5`), automatically applied across CI (`quality.yml`) and release (`release.yml`) workflows via `go-version-file: go.mod`.
 
 ### Fixed
+- **WebSocket, SNI & Timeout Support for Reverse Proxy VHosts (`internal/handlers/web_templates.go`):** Upgraded NGINX `case "PROXY"` vhost rendering with `proxy_http_version 1.1`, `Upgrade`/`Connection "upgrade"` WebSocket headers, `proxy_ssl_server_name on`, `300s` read/send timeouts, and custom `NginxDirectives` passthrough (works directly on NGINX frontend in Hybrid mode, bypassing Apache2).
 - **Skip Local BIND9/PowerDNS Sync When Local DNS Daemon Is Inactive (`internal/handlers/dns.go`):** Guarded `DNSHandler.Handle()` so when neither `bind9`, `named`, nor `pdns` is active (e.g. Cloudflare DNS mode), `dns_soa`/`dns_rr` events are skipped cleanly without writing `/etc/bind/pri.*`, running `named-checkzone`, or scheduling `bind9` reloads.
 - **Process-Group Timeout Kill, Long Ack Truncation & `rivo_web_site_profiles` Guard (`internal/execsafe`, `internal/datalog/client.go`, `internal/handlers/web.go`):**
   - Placed child commands in their own Unix process group (`Setpgid: true` + `syscall.Kill(-pid, SIGKILL)` + `WaitDelay: 3s`) so timed-out `acme.sh` subshells (`sleep`/`curl`) never remain orphaned holding stdout/stderr pipes open and deadlocking the `sys_datalog` worker queue.
