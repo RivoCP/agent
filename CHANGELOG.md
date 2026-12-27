@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Go 1.27 Toolchain (`go.mod`):** Upgraded `RivoCP/agent` (`rivocpd`) from Go 1.24 to **Go 1.27** (`go1.27.5`), automatically applied across CI (`quality.yml`) and release (`release.yml`) workflows via `go-version-file: go.mod`.
+
 ### Fixed
 - **Native Go VHost Renderers & Auto-Detect Latest PHP-FPM (`internal/handlers/web.go`, `internal/templates/engine.go`):** Switched `WebHandler` to use native Go vhost renderers (`RenderNginxVhost`, `RenderApacheVhost`, `RenderCaddyVhost`) by default and only apply `.master` overrides from `conf-custom/` via `RenderCustomFile()`; auto-detect highest installed PHP-FPM version (`8.6` → `8.5` → `8.4` → `8.3`) when no explicit PHP version is set.
 - **Nested `<tmpl_if>` / `op`/`value` / `<tmpl_loop>` Template Engine Parser (`internal/templates/engine.go`):** Replaced non-nested regex evaluation with an innermost-first stack evaluator supporting arbitrarily nested `<tmpl_if name='...' op='=='|'!='|'>'|'<'|'>='|'<=' value='...'>`, `<tmpl_else>`, and `<tmpl_loop>` directives so NGINX vhost `.master` templates never leak raw `<tmpl_if>` tags.
