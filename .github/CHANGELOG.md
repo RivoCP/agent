@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-02
+
 ### Changed
 - **Dependency Update (`go.mod`, `go.sum`):** Updated `github.com/creack/pty` to `v1.1.25` (all Go unit/integration tests passing).
 - **Full Runtime Path Cutover (`/usr/local/rivocp`):** Updated all ACME webroot, Panel v2, and template paths in `internal/handlers/{docker,mail,nodeapp,updater,web}.go` from `/usr/local/ispconfig` to `/usr/local/rivocp`.

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-02
+
 ### Changed
 - **Dependency Update (`go.mod`, `go.sum`):** Updated `github.com/creack/pty` to `v1.1.25` and kept `github.com/gorilla/websocket` at `v1.5.3` (all Go unit/integration tests passing).
 - **Go 1.27 Toolchain (`go.mod`):** Upgraded `RivoCP/agent` (`rivocpd`) from Go 1.24 to **Go 1.27** (`go1.27.5`), automatically applied across CI (`quality.yml`) and release (`release.yml`) workflows via `go-version-file: go.mod`.
