@@ -161,6 +161,9 @@ func (h *DatabaseOpsHandler) handleServerOperation(ctx context.Context, job data
 	case "mail_quarantine_release", "mail_quarantine_delete":
 		return h.handleMailQuarantineOp(ctx, opType, src, payload)
 
+	case "crowdsec_webui_install", "crowdsec_webui_uninstall", "crowdsec_webui_enroll":
+		return h.handleCrowdSecWebUiOp(ctx, opType, payload)
+
 	default:
 		return fmt.Sprintf("acknowledged server operation %q", opType), nil
 	}
