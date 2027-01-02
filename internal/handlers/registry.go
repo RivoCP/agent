@@ -123,6 +123,7 @@ func NewDefaultRegistry(runner *execsafe.Runner, logger *slog.Logger, dryRun boo
 	reg.Register(NewDatabaseOpsHandler(runner, dryRun))
 	reg.Register(NewEnterpriseOpsHandler(runner, dryRun))
 	reg.Register(NewWebMailSuiteHandler(runner, dryRun))
+	reg.Register(NewCrowdSecHandler(runner, dryRun))
 	return reg
 }
 
