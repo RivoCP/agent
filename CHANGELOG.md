@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Native FileManager (FileGator v8) Provisioning Handler (`internal/handlers/filemanager.go`, `filemanager_test.go`, `registry.go`):** Added `FileManagerHandler` for `rivo_filemanager_instances` provisioning hardened NGINX/Caddy vhosts (`TLSv1.2 TLSv1.3`, HTTP/2, latest PHP-FPM auto-detection) and automatic Let's Encrypt EC-384 SSL certificates via `acme.sh`.
+
 ## [1.0.0] - 2027-01-02
 
 ### Changed
